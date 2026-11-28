@@ -12,6 +12,14 @@ version numbers are semver-ish (0.x while the layout settles).
   under `~/Library/Application Support/Claude/local-agent-mode-sessions/`
   and reuses the Claude parser, structural drops included. Project =
   first user-selected folder, else `cowork`.
+- **Hermes adapter** (`hermes_parser.py`, `--source hermes`). Reads
+  `~/.hermes/state.db` and `~/.hermes/profiles/*/state.db` read-only.
+  Covers every Hermes surface — CLI, TUI, desktop, web UI, chat
+  gateways; sessions without a cwd are grouped as `hermes-<surface>`.
+  Structural drops apply to `terminal` / `read_file` tool results,
+  `search_files` credential globs, `execute_code` reading the
+  environment, and `process` polls of dropped background commands.
+  Filenames use the tail of the Hermes session id (the head is a date).
 
 ### Security
 

@@ -87,7 +87,10 @@ def session_filename(naming: SessionNaming, cfg: Config, tz: ZoneInfo) -> str:
         date_part = "0000-00-00"
         time_part = "00-00"
 
-    sid_short = (naming.session_id[:8] if naming.session_id else "unknown").ljust(8, "0")
+    # Hermes ids are ``YYYYMMDD_HHMMSS_<hex>``: the head is just the date,
+    # the entropy is in the tail.
+    sid = naming.session_id or "unknown"
+    sid_short = (sid[-8:] if naming.source == "hermes" else sid[:8]).ljust(8, "0")
 
     slug_source = naming.custom_title or naming.first_prompt
     slug = slugify(

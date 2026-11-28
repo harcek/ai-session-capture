@@ -221,3 +221,22 @@ def test_daily_index_relpath_unknown_machine_default():
     """Empty machine collapses to 'unknown' rather than producing an
     empty path component."""
     assert str(daily_index_relpath(date(2026, 4, 20))) == "daily/unknown/2026-04-20.md"
+
+
+def test_hermes_session_ids_use_the_tail_for_uniqueness():
+    """Hermes ids start with the date, so two sessions started the same
+    minute with the same title must not share a filename."""
+    cfg = Config()
+    ts = datetime(2026, 9, 22, 20, 53, tzinfo=UTC)
+    names = {
+        session_filename(
+            SessionNaming(session_id=sid, project_raw="p", first_ts=ts,
+                          custom_title="Same Title", first_prompt=None, source="hermes"),
+            cfg, UTC,
+        )
+        for sid in ("20260922_205301_a1b2c3", "20260922_205347_d4e5f6")
+    }
+    assert names == {
+        "2026-09-22_20-53_1_a1b2c3_same-title.md",
+        "2026-09-22_20-53_7_d4e5f6_same-title.md",
+    }
