@@ -410,7 +410,7 @@ def collect_codex_meta(
         if rtype == "session_meta":
             session_id = payload.get("id", "") or session_id
 
-        if first_prompt is None and rtype == "response_item":
+        if first_prompt is None and rtype == "response_item":  # noqa: SIM102
             if payload.get("type") == "message" and payload.get("role") == "user":
                 content = payload.get("content") or []
                 if isinstance(content, list):

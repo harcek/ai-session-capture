@@ -432,7 +432,9 @@ def cmd_backfill(args, cfg: Config, logger: logging.Logger) -> int:
                 for r in records
                 if r.timestamp and r.timestamp.astimezone(tz).date() == d
             ]
-            index = render_daily_index(d, renders, cfg, tz, all_records=day_records, machine=machine)
+            index = render_daily_index(
+                d, renders, cfg, tz, all_records=day_records, machine=machine
+            )
             if args.dry_run:
                 logger.info("dry-run daily %s: %d chars", d, len(index.markdown))
                 continue

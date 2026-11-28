@@ -297,8 +297,9 @@ def test_daily_reindexes_all_dates_for_cross_day_sessions(
     rc = main(["--config", str(cfg_file), "--date", "2026-04-21", "daily"])
     assert rc == 0
 
-    from ai_session_capture import search as S
     import sqlite3
+
+    from ai_session_capture import search as S
 
     conn = sqlite3.connect(str(S.db_path()))
     conn.row_factory = sqlite3.Row
@@ -375,8 +376,9 @@ def test_load_all_records_stamps_machine(cli_env, fake_projects_root, monkeypatc
     """Records arrive from parse_file with empty machine; the CLI
     helper stamps the resolved machine on every one. Without this,
     the FTS index can't partition by host (ADR-0006)."""
-    from argparse import Namespace
     import logging
+    from argparse import Namespace
+
     from ai_session_capture.cli import _load_all_records
     from ai_session_capture.config import Config
 

@@ -112,10 +112,12 @@ def test_write_at_creates_parent_dirs(tmp_path):
 
 def test_flock_blocks_second_acquirer(tmp_path):
     lock = tmp_path / "run.lock"
-    with st.flock_exclusive(lock):
-        with pytest.raises(RuntimeError, match="another run holds"):
-            with st.flock_exclusive(lock):
-                pass  # pragma: no cover
+    with (
+        st.flock_exclusive(lock),
+        pytest.raises(RuntimeError, match="another run holds"),
+        st.flock_exclusive(lock),
+    ):
+        pass  # pragma: no cover
 
 
 def test_content_hash_stable():

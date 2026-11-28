@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 
 from .config import Config
 
-
 _SLUG_WORD_RX = re.compile(r"[a-z0-9]+")
 _PROJECT_UNSAFE_RX = re.compile(r"[^a-z0-9._-]")
 _COLLAPSE_DASHES_RX = re.compile(r"-+")

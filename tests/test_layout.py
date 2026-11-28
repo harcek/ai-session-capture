@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -15,11 +16,8 @@ from ai_session_capture.layout import (
     session_relpath,
     slugify,
 )
-from datetime import date
-from zoneinfo import ZoneInfo
 
-
-UTC = timezone.utc
+UTC = UTC
 
 
 @pytest.mark.parametrize(

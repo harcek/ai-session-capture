@@ -134,7 +134,7 @@ class Config:
     sync: SyncConfig = field(default_factory=SyncConfig)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Config":
+    def from_dict(cls, data: dict) -> Config:
         cfg = cls()
         for section_field in fields(cfg):
             section_obj = getattr(cfg, section_field.name)
@@ -147,7 +147,7 @@ class Config:
         return cfg
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "Config":
+    def load(cls, path: Path | None = None) -> Config:
         if path is None or not path.exists():
             return cls()
         with path.open("rb") as f:

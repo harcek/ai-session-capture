@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
-from collections.abc import Iterable
 from collections import OrderedDict
+from collections.abc import Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -23,7 +23,6 @@ from .config import Config
 from .layout import sanitize_project
 from .parser import Record
 from .redact import RedactionReport, redact
-
 
 # Split into pre/post-migration so column-adding migrations run between
 # the table creation and the index/FTS creation that *depends* on the

@@ -31,7 +31,6 @@ from typing import Any
 
 from . import search as search_mod
 
-
 SERVER_NAME = "ai-session-capture"
 SERVER_VERSION = "0.2.0"
 
@@ -269,8 +268,8 @@ def build_server():
     Kept as a separate function so tests can drive the handlers directly
     (via ``HANDLERS``) without paying for an MCP runtime.
     """
-    from mcp.server import Server
     from mcp import types
+    from mcp.server import Server
 
     server: Any = Server(SERVER_NAME, version=SERVER_VERSION)
 

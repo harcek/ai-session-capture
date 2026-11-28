@@ -50,6 +50,8 @@ now actually move between hosts. See
 - **`daily` loads Hermes by time window** rather than re-reading the
   whole store, so a multi-gigabyte `state.db` stays cheap to capture.
   JSONL adapters are unchanged.
+- `ruff check .` is clean (was 21 style findings); no behaviour
+  change.
 
 ### Fixed
 

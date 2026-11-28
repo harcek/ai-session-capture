@@ -93,7 +93,7 @@ def test_render_session_file_cross_day_produces_single_file():
 def test_render_session_file_redaction_emits_warning():
     cfg = Config()
     records = [
-        _r(content=f"the AWS key is AKIAIOSFODNN7EXAMPLE", uuid="u1"),
+        _r(content="the AWS key is AKIAIOSFODNN7EXAMPLE", uuid="u1"),
     ]
     result = render_session_file("s1", records, None, cfg, tz=UTC)
     assert "AKIAIOSFODNN7EXAMPLE" not in result.markdown
@@ -268,9 +268,9 @@ def test_render_daily_index_excludes_sessions_not_touching_that_day():
 def test_render_daily_index_redaction_aggregate():
     cfg = Config()
     records = [
-        _r(content=f"leak AKIAIOSFODNN7EXAMPLE once", uuid="u1",
+        _r(content="leak AKIAIOSFODNN7EXAMPLE once", uuid="u1",
            session_id="s1"),
-        _r(content=f"leak AKIAIOSFODNN7EXAMPLE twice", uuid="u2",
+        _r(content="leak AKIAIOSFODNN7EXAMPLE twice", uuid="u2",
            session_id="s2", project="p2",
            timestamp=datetime(2026, 4, 20, 11, 0, tzinfo=UTC)),
     ]

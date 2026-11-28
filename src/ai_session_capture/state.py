@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -210,10 +210,8 @@ def atomic_write_text(path: Path, content: str) -> None:
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except Exception:
-        try:
+        with suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         raise
 
 
@@ -287,10 +285,8 @@ def write_last_error(message: str) -> Path:
 
 def clear_last_error() -> None:
     path = state_dir() / "last-error"
-    try:
+    with suppress(FileNotFoundError):
         path.unlink()
-    except FileNotFoundError:
-        pass
 
 
 _LEVEL_NAMES = {
@@ -340,10 +336,8 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
     )
     file_handler.setFormatter(fmt)
     logger.addHandler(file_handler)
-    try:
+    with suppress(OSError):
         os.chmod(log_path, 0o600)
-    except OSError:
-        pass
 
     if os.isatty(2):
         stderr_handler = logging.StreamHandler()

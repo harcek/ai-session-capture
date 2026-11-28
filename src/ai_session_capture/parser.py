@@ -265,9 +265,9 @@ def _walk_content(
             inp = block.get("input") or {}
             tool_name_by_id[tool_id] = name
             drop = False
-            if name == "Bash" and is_sensitive_bash(str(inp.get("command", ""))):
-                drop = True
-            elif name == "Read" and is_sensitive_path(str(inp.get("file_path", ""))):
+            if (name == "Bash" and is_sensitive_bash(str(inp.get("command", "")))) or (
+                name == "Read" and is_sensitive_path(str(inp.get("file_path", "")))
+            ):
                 drop = True
             if drop:
                 dropped_ids.add(tool_id)
