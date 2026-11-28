@@ -5,6 +5,14 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Cowork adapter** (`cowork_parser.py`, `--source cowork`).
+  Reads the Claude Code transcripts the desktop app keeps per session
+  under `~/Library/Application Support/Claude/local-agent-mode-sessions/`
+  and reuses the Claude parser, structural drops included. Project =
+  first user-selected folder, else `cowork`.
+
 ### Security
 
 - **`KEY=value` is redacted anywhere on a line**, not only at line
