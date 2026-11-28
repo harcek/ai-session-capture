@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ai-session-capture"
-version = "0.2.0"
-description = "Redaction-first archive for AI-coding-agent sessions (Claude Code, Codex, …) with local search + MCP."
+version = "0.4.0"
+description = "Redaction-first archive for AI-coding-agent sessions (Claude Code, Cowork, Codex, Hermes, …) with local search + MCP."
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Daniel Harcek", email = "daniel@harcek.info" }]

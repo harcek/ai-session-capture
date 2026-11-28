@@ -1,20 +1,24 @@
 # ai-session-capture
 
 > A private, redaction-first archive for AI coding-agent sessions
-> (Claude Code, Codex, …), producing Markdown files and a local
-> search/MCP index.
+> (Claude Code, Claude Cowork, Codex, Hermes), producing Markdown
+> files and a local search/MCP index.
 >
 > Human-readable, git-friendly, and local-first by default.
 
 A scheduled tool that parses transcripts from your AI coding agents —
-Claude Code (`~/.claude/projects/*/*.jsonl`) and Codex
-(`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`) today — redacts
+Claude Code (`~/.claude/projects/*/*.jsonl`), Claude Cowork (the
+desktop app's per-session transcripts), Codex
+(`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`) and Hermes
+(`~/.hermes/state.db`, every surface: CLI, TUI, desktop, web UI,
+chat gateways) — redacts
 anything that looks like a credential, and writes a human-readable
 Markdown archive plus a local SQLite FTS5 search index. Future Claude
 Code sessions can query the archive via an MCP server, turning the
 backfill into long-term memory across sessions.
 
-No network calls at runtime. No database server. No web surface. The
+No network calls at runtime unless you list `[sync].hosts` (then:
+rsync over your own ssh). No database server. No web surface. The
 output is plain Markdown in a git repo you own; the index is a single
 local SQLite file. Everything runs as the invoking user under XDG
 paths.
@@ -40,7 +44,7 @@ querying from future agent sessions via MCP.
 - **Renders** — one Markdown file per session under
   `sessions/<machine>/<source>/<project>/<YYYY-MM-DD>_<HH-MM>_<id>[_<slug>].md`,
   where `<machine>` is your host (config-supplied or sanitized
-  hostname) and `<source>` is `claude` or `codex`. Plus a per-day
+  hostname) and `<source>` is `claude`, `cowork`, `codex` or `hermes`. Plus a per-day
   index under `daily/<machine>/<YYYY-MM-DD>.md` with Obsidian-style
   wiki-links to that machine's sessions on that day. Per-machine
   subtrees never collide on git merge — the foundation for a shared
@@ -65,6 +69,13 @@ querying from future agent sessions via MCP.
 | Output archive (your data, a git repo) | `~/.local/share/ai-session-capture/` |
 | Input (read-only) — Claude | `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects`) |
 | Input (read-only) — Codex | `~/.codex/sessions/` (or `$CODEX_SESSIONS_ROOT`) |
+| Input (read-only) — Cowork | `~/Library/Application Support/Claude/local-agent-mode-sessions/` (macOS) |
+| Input (read-only) — Hermes | `~/.hermes/state.db` + `~/.hermes/profiles/*/state.db` (or `$HERMES_HOME`) |
+
+On macOS, `platformdirs` puts config and state together under
+`~/Library/Application Support/ai-session-capture/` instead of the
+`~/.config` / `~/.local/state` paths above; `--help` prints the
+config path actually in use.
 
 All paths can be overridden — see [`config.toml.example`](config.toml.example)
 and [`docs/adr/0004-derive-dont-configure-claude-root.md`](docs/adr/0004-derive-dont-configure-claude-root.md).
@@ -133,6 +144,10 @@ ai-session-capture search "scanner" --project <your-project> --since 2026-04-01
 ai-session-capture search "redact*" --source codex --limit 5 --format json
 ai-session-capture search "design" --machine mbp        # filter to one host
 ai-session-capture search --rebuild                     # walk MDs in data dir, reindex
+
+# Pull other machines' archives (rsync over ssh) and reindex.
+# `daily` does this automatically for [sync].hosts.
+ai-session-capture pull mini-1 mini-2
 
 # One-off import from an archive / another machine
 ai-session-capture --projects-root /path/to/other/.claude/projects backfill
@@ -204,11 +219,13 @@ parsers at the front:
 ```
 parser.py        — Claude Code JSONL stream + structural drops
 codex_parser.py  — Codex rollout JSONL stream + structural drops
+cowork_parser.py — Claude Cowork sessions (reuses parser.py)
+hermes_parser.py — Hermes state.db (read-only SQLite) + structural drops
 redact.py        — regex redaction + prompt-injection neutralization
 render.py        — per-session + daily-index Markdown via Jinja2
 state.py         — lock, atomic writes, content-hash idempotency
 search.py        — SQLite FTS5 index (with source dimension)
-cli.py           — daily / backfill / search / mcp-serve (with --source)
+cli.py           — daily / backfill / pull / search / mcp-serve (with --source)
 mcp_server.py    — read-only MCP tools (with source filter)
 ```
 
@@ -218,12 +235,8 @@ search / mcp_server.
 
 ## Roadmap
 
-See [`BACKLOG.md`](BACKLOG.md) for the prioritized work list. Next-up
-items: **OpenCode adapter** (third agent, mechanically similar to the
-Codex one) and **private remote + auto-push** (the daily run pushes
-each machine's captures into a shared private repo so you can run
-`search --rebuild` after `git pull` and query the union from any
-host).
+See [`BACKLOG.md`](BACKLOG.md) for the prioritized work list. Next-up:
+**OpenCode adapter** (mechanically similar to the Codex one).
 
 ## Development
 

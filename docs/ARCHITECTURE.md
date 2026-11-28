@@ -6,11 +6,12 @@ behind individual decisions, see [docs/adr/](adr/).
 `ai-session-capture` is organized around the **adapter pattern**: a
 shared pipeline (parse → redact → render → index → serve) with
 source-specific parsers at the front. The package
-(`src/ai_session_capture/`) ships two adapters today —
-`parser.py` (Claude Code) and `codex_parser.py` (Codex) — both
-producing the same `Record` type. Future adapters (OpenCode, …) are
-sibling parser modules that reuse everything downstream of the
-parser layer.
+(`src/ai_session_capture/`) ships four adapters —
+`parser.py` (Claude Code), `codex_parser.py` (Codex),
+`cowork_parser.py` (Claude Cowork; delegates to `parser.py`) and
+`hermes_parser.py` (Hermes; read-only SQLite) — all producing the
+same `Record` type. Future adapters are sibling parser modules that
+reuse everything downstream of the parser layer.
 
 Sessions are partitioned by `(machine, source)` end-to-end: file
 layout, FTS rows, MCP results. The machine identity comes from
@@ -94,27 +95,26 @@ The canonical consumer-side flow on a machine that just received
 fresh Layer-2 data from another host:
 
 ```sh
-# 1. Pull Layer 2 (rsync today, git pull once #A ships)
-asc-pull-pi    # alias for the rsync command
-
-# 2. Reindex Layer 3 from the now-updated Layer 2
-ai-session-capture search --rebuild
+# 1+2. Pull Layer 2 over rsync+ssh, then reindex Layer 3 from it.
+#      `daily` runs this for [sync].hosts on its own (ADR-0007).
+ai-session-capture pull raspberry
 
 # 3. Now search sees the union of all machines whose data is here
 ai-session-capture search "rate limit"                  # all machines
 ai-session-capture search "design" --machine raspberry  # one machine
 ```
 
-Folding step 2 into the alias is the right move — there's no
-scenario where you'd want to pull Layer 2 but not refresh Layer 3.
-Cost is sub-second for hundreds of MDs.
+`pull` folds the reindex in because there's no scenario where you'd
+want to pull Layer 2 but not refresh Layer 3. It copies Markdown
+only, never touches this machine's own subtree, and never deletes.
 
 **When to rebuild Layer 3:**
 
 | Situation | Rebuild needed? |
 |---|---|
 | `backfill` / `daily` / `migrate-machine` | **Auto** — the command updates Layer 3 in lockstep. |
-| Rsync, `git pull`, manual MD edit | **Manual** — `search --rebuild` walks Layer 2 anew. |
+| `pull` | **Auto** — upserts other machines' MDs (hash-gated, own rows untouched). |
+| Hand-rolled rsync, `git pull`, manual MD edit | **Manual** — `search --rebuild` walks Layer 2 anew. |
 | Redaction regex changed | **No** — backfill instead. Layer 2 itself needs re-rendering. |
 | Schema migration / DB corruption | **Manual** — `search --rebuild` is also the disaster-recovery path. |
 

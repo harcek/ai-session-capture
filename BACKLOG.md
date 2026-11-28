@@ -17,21 +17,19 @@ here when a concrete motivating use case arrives.
 
 ## 🔜 Next-up
 
-### #A — Private remote + auto-push
+### `reredact` — re-apply current rules to the rendered archive
 
-Wire a private git remote for the data repo; daily runs optionally
-commit and push after writing. With v0.3.0's per-machine layout in
-place, push collisions are gone — each machine writes only under
-`sessions/<this-machine>/`. Open question: sync approach (Syncthing
-vs. own SSH hub vs. private GitHub) — evaluate against the
-operator's threat model before wiring the push logic. After this
-lands, running `search --rebuild` after `git pull` reindexes every
-machine's captures from any host.
+When a redaction rule is tightened, sessions whose source transcript
+has since been pruned keep whatever the old rules let through;
+`backfill` can't re-render them. v0.4.0 handled this with a one-off
+script (walk every MD, `redact()`, atomic rewrite, then
+`search --rebuild`). Make it a subcommand with a test, and have the
+install notes say to run it after upgrades that touch `redact.py`.
+Also worth adding: a self-check that greps the archive for values
+found in local credential files (`~/.hermes/.env`, …) — that check is
+what found the v0.4.0 leak.
 
-- Depends on: nothing shipped.
-- Estimated effort: S (a few hours once the remote is decided).
-
-### #B — OpenCode transcript adapter
+### OpenCode transcript adapter
 
 Same pattern as the Codex adapter shipped in v0.2.0: a sibling
 parser module (`opencode_parser.py`) producing
@@ -47,6 +45,29 @@ refactors deferred during /simplify.
 ---
 
 ## ◇ Backlog
+
+### Hermes backfill: stream per session
+
+`backfill --source hermes` materializes every non-excluded session
+before rendering. Fine for a one-off on today's stores (largest:
+12 GB, mostly excluded `tool` sessions); if a host's conversational
+volume makes it swap, render and write session-by-session instead.
+`daily` is already windowed and unaffected.
+
+### Orphan session files when a filename changes
+
+A session's filename embeds its title slug and project. When either
+changes between renders (a `/rename`, a newly recognized priming
+marker, a project alias), the new file is written and the old one
+stays — two MDs for one session id. `write_at` should remove the
+previous path recorded for the same `session:<id>` cursor key.
+
+### Merge fragmented machine subtrees
+
+`migrate-machine OLD NEW` refuses when `NEW` exists. A host whose
+archive was split by the pre-0.4.0 hostname bug needs a `--merge`
+mode (newest file wins per relative path) or the one-off script
+used on the laptop on 2026-11-26.
 
 ### Obsidian compatibility polish
 
@@ -153,6 +174,11 @@ in `◇ Backlog` for the full rationale.
 ---
 
 ## Completed (for context)
+
+- **Cowork + Hermes adapters, pull sync (ADR-0007, 0.4.0)** —
+  `cowork_parser.py`, `hermes_parser.py`, `[hermes].exclude_sources`,
+  `pull` subcommand + `[sync].hosts` (replaces the planned git
+  remote), macOS machine name from `LocalHostName`.
 
 - **Multi-machine ingestion (ADR-0006, 0.3.0)** — `[machine]`
   config section, `Record.machine` field, layout

@@ -11,19 +11,22 @@ propagates them.
 ## Project in one paragraph
 
 `ai-session-capture` is a redaction-first, local-first archive for
-AI coding-agent sessions. As of v0.3.0 it ships **two adapters in
-one package** (`src/ai_session_capture/`): a Claude Code adapter
-(`parser.py`) and a Codex adapter (`codex_parser.py`). OpenCode
-will follow as a third sibling parser (see [`BACKLOG.md`](BACKLOG.md)).
+AI coding-agent sessions. As of v0.4.0 it ships **four adapters in
+one package** (`src/ai_session_capture/`): Claude Code (`parser.py`),
+Codex (`codex_parser.py`), Claude Cowork (`cowork_parser.py`) and
+Hermes (`hermes_parser.py`). OpenCode may follow as another sibling
+parser (see [`BACKLOG.md`](BACKLOG.md)).
 The core pipeline — parse, structurally drop sensitive tool output,
 regex-redact, render Markdown, index in FTS5, serve via MCP — is
 shared; adapters contribute only their source-specific parsers.
 Sessions are partitioned by `(machine, source)` in both the file
 layout (`sessions/<machine>/<source>/<project>/...`) and the FTS
 index, so a single shared data repo can hold multiple machines'
-captures without merge collisions. See ADRs
-[0005](docs/adr/0005-multi-source-codex-adapter.md) and
-[0006](docs/adr/0006-multi-machine-ingestion.md).
+captures without merge collisions; `pull` moves rendered archives
+between machines over rsync+ssh. See ADRs
+[0005](docs/adr/0005-multi-source-codex-adapter.md),
+[0006](docs/adr/0006-multi-machine-ingestion.md) and
+[0007](docs/adr/0007-cowork-hermes-adapters-and-pull-sync.md).
 
 ## Non-negotiable principles
 
@@ -55,6 +58,8 @@ captures without merge collisions. See ADRs
 src/ai_session_capture/
   parser.py        — Claude Code JSONL stream + structural drops
   codex_parser.py  — Codex rollout JSONL stream + structural drops
+  cowork_parser.py — Claude Cowork sessions (delegates to parser.py)
+  hermes_parser.py — Hermes state.db, read-only SQLite + structural drops
   redact.py        — regex redaction + injection neutralization
   render.py        — Jinja2 session + daily-index rendering
   state.py         — flock, atomic writes, cursor hashes, logging

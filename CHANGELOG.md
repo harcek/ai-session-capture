@@ -3,7 +3,11 @@
 Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 version numbers are semver-ish (0.x while the layout settles).
 
-## [Unreleased]
+## [0.4.0] — 2026-11-26
+
+Two more agents and the missing last mile of multi-machine: archives
+now actually move between hosts. See
+[`docs/adr/0007-cowork-hermes-adapters-and-pull-sync.md`](docs/adr/0007-cowork-hermes-adapters-and-pull-sync.md).
 
 ### Added
 
@@ -59,6 +63,8 @@ version numbers are semver-ish (0.x while the layout settles).
   Two newer Codex priming blocks (`<recommended_plugins>`,
   `<external_codex_apps_open_page>`) weren't recognized as synthetic,
   so they became the session title and first turn.
+- `pyproject.toml` / `__version__` had drifted behind the changelog
+  (0.2.0 / 0.1.0 while 0.3.0 was released); both now read 0.4.0.
 
 ## [0.3.0] — 2026-04-30
 
