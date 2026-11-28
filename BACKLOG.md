@@ -17,6 +17,29 @@ here when a concrete motivating use case arrives.
 
 ## 🔜 Next-up
 
+### Decide the topology: which host is the central collector
+
+Today the laptop pulls from the always-on hosts, so it is the only
+machine whose index sees everything — and only when it is awake at
+06:00. Open question from the maintainer: make one always-on mini the
+central collector *and* the place where search / MCP / analysis run.
+
+What that would take, all config rather than code:
+- `[sync].hosts` on the mini lists the other machines (it needs an
+  SSH key they accept; the laptop must be reachable or push instead —
+  a sleeping laptop is the awkward case, so a `push` counterpart to
+  `pull`, or the laptop pulling *from* the mini as well, may be
+  needed).
+- Other hosts then pull from the collector only (one hop), or not at
+  all if they are capture-only.
+- The MCP server runs on the collector; clients reach it over ssh
+  stdio.
+
+Related: each machine's FTS index holds the full session text (hundreds
+of MB against a ~150 MB archive). Capture-only hosts do not need an
+index at all — consider an `[index] enabled = false` knob, and a
+`VACUUM` after large rebuilds.
+
 ### `reredact` — re-apply current rules to the rendered archive
 
 When a redaction rule is tightened, sessions whose source transcript
