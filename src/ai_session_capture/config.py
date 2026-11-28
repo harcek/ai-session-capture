@@ -12,6 +12,8 @@ import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 
+from .hermes_parser import DEFAULT_EXCLUDED_SOURCES
+
 
 @dataclass
 class GranularityConfig:
@@ -97,6 +99,26 @@ class MachineConfig:
 
 
 @dataclass
+class HermesConfig:
+    # Hermes `sessions.source` values NOT captured. The default drops
+    # automated runs (cron jobs, tool sandboxes, sub-agents, evals…),
+    # which on a busy host outnumber conversations 100:1. `legacy-*`
+    # sources are always skipped.
+    exclude_sources: list[str] = field(
+        default_factory=lambda: sorted(DEFAULT_EXCLUDED_SOURCES)
+    )
+
+
+@dataclass
+class SyncConfig:
+    # Hosts whose rendered archive is pulled over rsync+ssh after each
+    # `daily` run (and by `pull`). Each entry is an ssh host (`ocm`),
+    # optionally with a non-default remote data dir (`ocm:/path/to/dir`).
+    # Empty → this machine never reaches out.
+    hosts: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Config:
     granularity: GranularityConfig = field(default_factory=GranularityConfig)
     content: ContentConfig = field(default_factory=ContentConfig)
@@ -108,6 +130,8 @@ class Config:
     session_files: SessionFilesConfig = field(default_factory=SessionFilesConfig)
     projects: ProjectsConfig = field(default_factory=ProjectsConfig)
     machine: MachineConfig = field(default_factory=MachineConfig)
+    hermes: HermesConfig = field(default_factory=HermesConfig)
+    sync: SyncConfig = field(default_factory=SyncConfig)
 
     @classmethod
     def from_dict(cls, data: dict) -> "Config":

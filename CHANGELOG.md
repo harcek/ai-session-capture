@@ -20,6 +20,15 @@ version numbers are semver-ish (0.x while the layout settles).
   `search_files` credential globs, `execute_code` reading the
   environment, and `process` polls of dropped background commands.
   Filenames use the tail of the Hermes session id (the head is a date).
+- **`[hermes].exclude_sources`** — Hermes session sources to skip.
+  Defaults to the automated ones (cron, tool, subagent, eval, kanban,
+  oneshot, webhook, api_server); `legacy-*` is always skipped.
+- **`pull [HOST…]` subcommand and `[sync].hosts`** — rsync other
+  machines' rendered archives over ssh, then upsert their sessions
+  into the index (this machine's rows are not touched). `daily` pulls
+  `[sync].hosts` after its own capture. Regular Markdown files only
+  (no symlinks, local permissions), own machine subtree excluded,
+  never deletes, unreachable hosts are skipped.
 
 ### Security
 
@@ -31,6 +40,12 @@ version numbers are semver-ish (0.x while the layout settles).
   `cat`. Archives rendered by earlier versions keep what they
   already contain; re-run `backfill`, and re-redact sessions whose
   sources are gone.
+
+### Changed
+
+- **`daily` loads Hermes by time window** rather than re-reading the
+  whole store, so a multi-gigabyte `state.db` stays cheap to capture.
+  JSONL adapters are unchanged.
 
 ### Fixed
 

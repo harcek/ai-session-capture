@@ -14,8 +14,9 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from . import search as search_mod
@@ -26,6 +27,20 @@ from .codex_parser import (
     parse_codex_file,
 )
 from .config import Config, default_config_path
+from .cowork_parser import (
+    collect_cowork_meta,
+    default_cowork_root,
+    iter_cowork_jsonls,
+    parse_cowork_file,
+)
+from .hermes_parser import (
+    collect_hermes_meta,
+    collect_hermes_webui_meta,
+    hermes_session_ids,
+    iter_hermes_dbs,
+    parse_hermes_db,
+    parse_hermes_webui_sessions,
+)
 from .parser import (
     SessionMeta,
     collect_session_meta,
@@ -53,9 +68,8 @@ from .state import (
     write_last_error,
 )
 
-
 # Recognized values for the --source CLI flag.
-KNOWN_SOURCES = ("claude", "codex")
+KNOWN_SOURCES = ("claude", "codex", "cowork", "hermes")
 SOURCE_ALL = "all"
 
 
@@ -99,8 +113,42 @@ def _warn_machine_flag_on_ingest(args, current: str, logger: logging.Logger) -> 
         )
 
 
+def _hermes_kwargs(cfg: Config, window: tuple[float, float] | None) -> dict:
+    """Filters shared by the Hermes record and meta loaders."""
+    since, until = window or (None, None)
+    return {
+        "since": since,
+        "until": until,
+        "exclude_sources": frozenset(cfg.hermes.exclude_sources),
+    }
+
+
+def _hermes_webui_kwargs(
+    logger: logging.Logger, window: tuple[float, float] | None
+) -> dict:
+    """Filters for the web UI's own session files.
+
+    ``skip_ids`` is every session id in every state.db — not just the
+    windowed ones — so a session Hermes already holds can't come back
+    a second time through the web UI's copy.
+    """
+    since, until = window or (None, None)
+    known: set[str] = set()
+    for db in iter_hermes_dbs():
+        try:
+            known |= hermes_session_ids(db)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("skipped ids of %s: %s", db, e)
+    return {"skip_ids": frozenset(known), "since": since, "until": until}
+
+
 def _load_all_records(
-    logger: logging.Logger, args, sources: tuple[str, ...], machine: str
+    logger: logging.Logger,
+    args,
+    sources: tuple[str, ...],
+    machine: str,
+    cfg: Config,
+    window: tuple[float, float] | None = None,
 ) -> list:
     """Parse every JSONL across the requested sources; skip individual failures.
 
@@ -110,6 +158,11 @@ def _load_all_records(
 
     ``machine`` is stamped onto every Record so the renderer and FTS
     index can partition by host (ADR-0006).
+
+    ``window`` (epoch ``[since, until)``) narrows only Hermes, whose
+    SQLite stores run to gigabytes: it loads just the sessions with a
+    turn inside the window. The JSONL adapters are cheap to re-read in
+    full and ignore it.
     """
     records: list = []
 
@@ -129,13 +182,39 @@ def _load_all_records(
             except Exception as e:  # noqa: BLE001
                 logger.warning("skipped %s: %s", jsonl, e)
 
+    if "cowork" in sources:
+        cowork_root = default_cowork_root()
+        for jsonl in iter_cowork_jsonls(cowork_root):
+            try:
+                records.extend(parse_cowork_file(jsonl, root=cowork_root))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("skipped %s: %s", jsonl, e)
+
+    if "hermes" in sources:
+        for db in iter_hermes_dbs():
+            try:
+                records.extend(parse_hermes_db(db, **_hermes_kwargs(cfg, window)))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("skipped %s: %s", db, e)
+        if "webui" not in cfg.hermes.exclude_sources:
+            try:
+                records.extend(
+                    parse_hermes_webui_sessions(**_hermes_webui_kwargs(logger, window))
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.warning("skipped hermes webui sessions: %s", e)
+
     for r in records:
         r.machine = machine
     return records
 
 
 def _load_all_meta(
-    logger: logging.Logger, args, sources: tuple[str, ...]
+    logger: logging.Logger,
+    args,
+    sources: tuple[str, ...],
+    cfg: Config,
+    window: tuple[float, float] | None = None,
 ) -> dict[str, SessionMeta]:
     """Session-level metadata across the requested sources."""
     out: dict[str, SessionMeta] = {}
@@ -155,6 +234,28 @@ def _load_all_meta(
                 out.update(collect_codex_meta(jsonl, root=codex_root))
             except Exception as e:  # noqa: BLE001
                 logger.warning("meta-skipped %s: %s", jsonl, e)
+
+    if "cowork" in sources:
+        cowork_root = default_cowork_root()
+        for jsonl in iter_cowork_jsonls(cowork_root):
+            try:
+                out.update(collect_cowork_meta(jsonl, root=cowork_root))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("meta-skipped %s: %s", jsonl, e)
+
+    if "hermes" in sources:
+        for db in iter_hermes_dbs():
+            try:
+                out.update(collect_hermes_meta(db, **_hermes_kwargs(cfg, window)))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("meta-skipped %s: %s", db, e)
+        if "webui" not in cfg.hermes.exclude_sources:
+            try:
+                out.update(
+                    collect_hermes_webui_meta(**_hermes_webui_kwargs(logger, window))
+                )
+            except Exception as e:  # noqa: BLE001
+                logger.warning("meta-skipped hermes webui sessions: %s", e)
 
     return out
 
@@ -186,8 +287,10 @@ def cmd_daily(args, cfg: Config, logger: logging.Logger) -> int:
     machine = resolve_machine_name(cfg)
     _warn_machine_flag_on_ingest(args, machine, logger)
 
-    records = _load_all_records(logger, args, sources, machine)
-    meta = _load_all_meta(logger, args, sources)
+    day_start = datetime.combine(target, time.min, tzinfo=tz)
+    window = (day_start.timestamp(), (day_start + timedelta(days=1)).timestamp())
+    records = _load_all_records(logger, args, sources, machine, cfg, window)
+    meta = _load_all_meta(logger, args, sources, cfg, window)
 
     # Identify session IDs that had any turn on the target local-date.
     touching_ids = {
@@ -263,6 +366,11 @@ def cmd_daily(args, cfg: Config, logger: logging.Logger) -> int:
         "index %s: %d upserted, %d unchanged, %d orphans cleaned",
         target, ins, skip, orphans,
     )
+    # Other machines finished their own 06:00 run by now; fetch their
+    # archives. Best-effort — an unreachable host must not fail the
+    # local capture that just succeeded.
+    if cfg.sync.hosts:
+        cmd_pull(args, cfg, logger)
     return 0
 
 
@@ -271,8 +379,8 @@ def cmd_backfill(args, cfg: Config, logger: logging.Logger) -> int:
     sources = _resolve_sources(args)
     machine = resolve_machine_name(cfg)
     _warn_machine_flag_on_ingest(args, machine, logger)
-    records = _load_all_records(logger, args, sources, machine)
-    meta = _load_all_meta(logger, args, sources)
+    records = _load_all_records(logger, args, sources, machine, cfg)
+    meta = _load_all_meta(logger, args, sources, cfg)
     if not records:
         logger.warning("no records found for sources=%s", ",".join(sources))
         return 0
@@ -437,6 +545,64 @@ def cmd_search(args, cfg: Config, logger: logging.Logger) -> int:
                 sys.stdout.write(f"    {line}\n")
         sys.stdout.write("\n")
     return 0
+
+
+REMOTE_DATA_DIR = ".local/share/ai-session-capture"
+_SSH = "ssh -o BatchMode=yes -o ConnectTimeout=10"
+
+
+def cmd_pull(args, cfg: Config, logger: logging.Logger) -> int:
+    """Pull other machines' rendered archives (Layer 2) and reindex.
+
+    Only ``*.md`` under ``sessions/`` and ``daily/`` travels, and this
+    machine's own subtree is excluded so a remote can never overwrite
+    local captures. Nothing is deleted locally when a remote prunes.
+    Returns non-zero if any host failed; the others are still pulled.
+    """
+    hosts = getattr(args, "hosts", None) or cfg.sync.hosts
+    if not hosts:
+        logger.warning("pull: no hosts given and [sync].hosts is empty")
+        return 0
+    output = Path(cfg.output.dir).expanduser().resolve()
+    me = resolve_machine_name(cfg)
+    failed = 0
+    for host in hosts:
+        if host.startswith("-"):
+            logger.warning("pull: refusing host %r (looks like an option)", host)
+            failed += 1
+            continue
+        remote = host if ":" in host else f"{host}:{REMOTE_DATA_DIR}"
+        for sub in ("sessions", "daily"):
+            (output / sub).mkdir(parents=True, exist_ok=True)
+            try:
+                proc = subprocess.run(
+                    [
+                        # -rt, not -a: no symlinks, and modes come from our
+                        # umask (0600/0700) instead of the remote's.
+                        "rsync", "-rt", "-e", _SSH,
+                        f"--exclude=/{me}/", "--include=*/", "--include=*.md",
+                        "--exclude=*",
+                        f"{remote}/{sub}/", f"{output}/{sub}/",
+                    ],
+                    capture_output=True, text=True, timeout=1800, check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as e:
+                logger.warning("pull %s/%s failed: %s", host, sub, e)
+                failed += 1
+                break
+            if proc.returncode != 0:
+                logger.warning(
+                    "pull %s/%s failed (rsync exit %d): %s",
+                    host, sub, proc.returncode, proc.stderr.strip()[-300:],
+                )
+                failed += 1
+                break
+    n, unreadable = search_mod.index_foreign_from_disk(output, me)
+    logger.info(
+        "pull: %d host(s) ok, %d failed; indexed %d changed session(s) (%d unreadable)",
+        len(hosts) - failed, failed, n, unreadable,
+    )
+    return 1 if failed else 0
 
 
 def cmd_migrate_machine(args, cfg: Config, logger: logging.Logger) -> int:
@@ -678,6 +844,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="report what would change; touch nothing",
     )
 
+    pl = sub.add_parser(
+        "pull",
+        help="pull other machines' rendered archives over rsync+ssh and reindex",
+    )
+    pl.add_argument(
+        "hosts", nargs="*",
+        help="ssh hosts to pull from (default: [sync].hosts from config)",
+    )
+
     sub.add_parser(
         "mcp-serve",
         help="run the MCP server over stdio (wire into Claude Code settings)",
@@ -731,6 +906,8 @@ def main(argv: list[str] | None = None) -> int:
                 rc = cmd_backfill(args, cfg, logger)
             elif args.cmd == "search":
                 rc = cmd_search(args, cfg, logger)
+            elif args.cmd == "pull":
+                rc = cmd_pull(args, cfg, logger)
             elif args.cmd == "migrate-machine":
                 rc = cmd_migrate_machine(args, cfg, logger)
             else:  # pragma: no cover — argparse enforces subcommand presence

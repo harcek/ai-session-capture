@@ -69,6 +69,24 @@ enabled = true
 mode = "auto"
 name = "Europe/Prague"
 
+[machine]
+# Stable identity for this machine in the archive layout
+# (sessions/<machine>/…). Empty → derived: `scutil --get LocalHostName`
+# on macOS, hostname elsewhere. Pin it if the machine gets renamed.
+name = ""
+
+[hermes]
+# Hermes `sessions.source` values to skip. This list REPLACES the
+# default below; `legacy-*` sources are always skipped.
+exclude_sources = ["api_server", "cron", "eval", "kanban", "oneshot", "subagent", "tool", "webhook"]
+
+[sync]
+# ssh hosts whose rendered archive is pulled (rsync, Markdown only)
+# after each `daily` run and by `ai-session-capture pull`. Use
+# "host:/abs/path" if the remote data dir isn't the default.
+# Empty → this machine never reaches out.
+hosts = []
+
 [logging]
 # "error" | "warn" | "info" | "debug"
 level = "info"

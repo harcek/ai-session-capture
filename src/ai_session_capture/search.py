@@ -477,7 +477,7 @@ def rebuild_all_from_disk(
     for md in sorted(sessions_dir.rglob("*.md")):
         try:
             rows.append(index_row_from_md(md))
-        except FrontmatterError:
+        except (FrontmatterError, OSError):
             skipped += 1
 
     with connect(path) as conn:
@@ -485,6 +485,39 @@ def rebuild_all_from_disk(
         conn.execute("DELETE FROM sessions")
     inserted, _, _ = upsert_rows(rows, path=path)
     return inserted, skipped
+
+
+def index_foreign_from_disk(
+    output_dir: Path, me: str, *, path: Path | None = None
+) -> tuple[int, int]:
+    """Upsert every session MD that is *not* under ``sessions/<me>/``.
+
+    Used after ``pull``. Unlike ``rebuild_all_from_disk`` it never
+    deletes: this machine's per-day rows stay as ``daily`` wrote them,
+    readers never see an empty index, and unchanged MDs are skipped by
+    the content-hash gate, so running it on every pull is cheap.
+    Returns ``(upserted, unreadable)``.
+    """
+    sessions_dir = output_dir / "sessions"
+    # A renamed session leaves its old file behind on the source machine
+    # (BACKLOG: orphan session files); keyed by index identity and walked
+    # oldest-first, the newest file wins instead of the two flip-flopping.
+    rows: dict[tuple[str, str, str, str], SessionIndexRow] = {}
+    unreadable = 0
+    if sessions_dir.is_dir():
+        for machine_dir in sorted(sessions_dir.iterdir()):
+            if machine_dir.name == me or not machine_dir.is_dir():
+                continue
+            mds = [p for p in machine_dir.rglob("*.md") if p.is_file()]
+            for md in sorted(mds, key=lambda p: (p.stat().st_mtime, p)):
+                try:
+                    row = index_row_from_md(md)
+                except (FrontmatterError, OSError):
+                    unreadable += 1
+                    continue
+                rows[(row.id, row.date, row.source, row.machine)] = row
+    inserted, _, _ = upsert_rows(rows.values(), path=path)
+    return inserted, unreadable
 
 
 @dataclass

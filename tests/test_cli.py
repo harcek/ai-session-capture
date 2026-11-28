@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,9 @@ def cli_env(tmp_path, monkeypatch, fake_projects_root):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / ".local" / "share"))
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    # Never let a test wander into the developer's real agent stores.
+    for var in ("HERMES_HOME", "COWORK_SESSIONS_ROOT", "CODEX_SESSIONS_ROOT", "CODEX_HOME"):
+        monkeypatch.delenv(var, raising=False)
     return tmp_path
 
 
@@ -373,10 +378,13 @@ def test_load_all_records_stamps_machine(cli_env, fake_projects_root, monkeypatc
     from argparse import Namespace
     import logging
     from ai_session_capture.cli import _load_all_records
+    from ai_session_capture.config import Config
 
     _seed_session(fake_projects_root, "2026-04-20")
     args = Namespace(projects_root=None)
-    records = _load_all_records(logging.getLogger("test"), args, ("claude",), "test-host")
+    records = _load_all_records(
+        logging.getLogger("test"), args, ("claude",), "test-host", Config()
+    )
     assert records, "expected at least one record"
     assert all(r.machine == "test-host" for r in records)
 
@@ -533,3 +541,264 @@ def test_migrate_machine_same_name_is_noop(cli_env, fake_projects_root):
         "migrate-machine", "same-host", "same-host",
     ])
     assert rc == 0
+
+
+# --- cowork + hermes sources ----------------------------------------------
+
+
+def test_backfill_captures_cowork_sessions(cli_env, tmp_path, monkeypatch):
+    """Cowork transcripts land under sessions/<machine>/cowork/<project>/."""
+    root = tmp_path / "cowork"
+    account = root / "org" / "acct"
+    write_jsonl(
+        account / "local_x" / ".claude" / "projects" / "-sessions-a" / "cw.jsonl",
+        [{
+            "type": "user", "sessionId": "cw-sess", "uuid": "u1",
+            "timestamp": "2026-04-20T10:00:00.000Z",
+            "message": {"role": "user", "content": "cowork prompt"},
+        }],
+    )
+    (account / "local_x.json").write_text(
+        json.dumps({"userSelectedFolders": ["/Users/u/Client Docs"]})
+    )
+    monkeypatch.setenv("COWORK_SESSIONS_ROOT", str(root.resolve()))
+
+    assert main(["--config", "/nonexistent.toml", "backfill"]) == 0
+    base = cli_env / ".local" / "share" / "ai-session-capture"
+    mds = list(base.rglob("sessions/*/cowork/client-docs/*.md"))
+    assert len(mds) == 1
+    assert "cowork prompt" in mds[0].read_text()
+
+
+def _seed_hermes(home: Path, sessions: list[tuple[str, str, float, str]]) -> None:
+    """Minimal Hermes state.db: (session_id, source, epoch, user_text) rows."""
+    import sqlite3
+
+    home.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(home / "state.db")
+    conn.executescript(
+        """
+        CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL,
+            title TEXT, cwd TEXT, parent_session_id TEXT, started_at REAL NOT NULL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT,
+            tool_call_id TEXT, tool_calls TEXT, tool_name TEXT,
+            timestamp REAL NOT NULL, reasoning TEXT);
+        """
+    )
+    for sid, source, ts, text in sessions:
+        conn.execute(
+            "INSERT INTO sessions (id, source, started_at) VALUES (?, ?, ?)",
+            (sid, source, ts),
+        )
+        conn.execute(
+            "INSERT INTO messages (session_id, role, content, timestamp) "
+            "VALUES (?, 'user', ?, ?)",
+            (sid, text, ts),
+        )
+    conn.commit()
+    conn.close()
+
+
+_APR20 = datetime(2026, 4, 20, 10, 0, tzinfo=UTC).timestamp()
+_APR22 = datetime(2026, 4, 22, 10, 0, tzinfo=UTC).timestamp()
+
+
+def test_backfill_captures_hermes_and_skips_automated_sources(cli_env):
+    _seed_hermes(cli_env / ".hermes", [
+        ("h-tui", "tui", _APR20, "typed in the hermes tui"),
+        ("h-cron", "cron", _APR20, "scheduled cron chatter"),
+    ])
+    assert main(["--config", "/nonexistent.toml", "backfill"]) == 0
+    base = cli_env / ".local" / "share" / "ai-session-capture"
+    text = "\n".join(p.read_text() for p in base.rglob("sessions/*/hermes/**/*.md"))
+    assert "typed in the hermes tui" in text
+    assert "scheduled cron chatter" not in text
+    assert any(base.rglob("sessions/*/hermes/hermes-tui/*.md"))
+
+
+def test_hermes_exclude_sources_config_is_honored(cli_env, tmp_path):
+    """[hermes].exclude_sources replaces the default deny-list."""
+    _seed_hermes(cli_env / ".hermes", [
+        ("h-tui", "tui", _APR20, "typed in the hermes tui"),
+        ("h-cron", "cron", _APR20, "scheduled cron chatter"),
+    ])
+    cfg_file = tmp_path / "c.toml"
+    cfg_file.write_text('[hermes]\nexclude_sources = ["tui"]\n')
+    assert main(["--config", str(cfg_file), "backfill"]) == 0
+    base = cli_env / ".local" / "share" / "ai-session-capture"
+    text = "\n".join(p.read_text() for p in base.rglob("sessions/*/hermes/**/*.md"))
+    assert "scheduled cron chatter" in text
+    assert "typed in the hermes tui" not in text
+
+
+def test_daily_only_loads_hermes_sessions_touching_the_date(cli_env):
+    _seed_hermes(cli_env / ".hermes", [
+        ("h-a", "cli", _APR20, "monday hermes work"),
+        ("h-b", "cli", _APR22, "wednesday hermes work"),
+    ])
+    assert main(["--config", "/nonexistent.toml", "--date", "2026-04-20", "daily"]) == 0
+    base = cli_env / ".local" / "share" / "ai-session-capture"
+    text = "\n".join(p.read_text() for p in base.rglob("sessions/**/*.md"))
+    assert "monday hermes work" in text
+    assert "wednesday hermes work" not in text
+
+
+# --- pull ------------------------------------------------------------------
+
+
+_REMOTE_MD = """---
+session_id: remote-sess
+source: hermes
+machine: mini
+project: hermes-tui
+date: 2026-04-20
+started_at: 2026-04-20T10:00:00+00:00
+turn_count: 1
+redactions_total: 0
+---
+
+### [2026-04-20 10:00:00] Q
+
+remote zebra question
+"""
+
+
+def _fake_rsync(calls: list, *, returncode: int = 0, deliver: bool = True):
+    real_run = subprocess.run
+
+    def run(cmd, **kwargs):
+        if cmd[0] != "rsync":  # e.g. scutil for the machine name
+            return real_run(cmd, **kwargs)
+        calls.append(cmd)
+        dest = Path(cmd[-1])
+        if returncode == 0 and deliver and dest.name == "sessions":
+            md = dest / "mini" / "hermes" / "hermes-tui" / "2026-04-20_remote.md"
+            md.parent.mkdir(parents=True, exist_ok=True)
+            md.write_text(_REMOTE_MD)
+            return subprocess.CompletedProcess(cmd, 0, ">f+++++++ mini/x.md\n", "")
+        return subprocess.CompletedProcess(cmd, returncode, "", "ssh: no route")
+    return run
+
+
+def test_pull_fetches_remote_archive_and_reindexes(cli_env, monkeypatch, capsys):
+    calls: list = []
+    monkeypatch.setattr("ai_session_capture.cli.subprocess.run", _fake_rsync(calls))
+    cfg_file = cli_env / "c.toml"
+    cfg_file.write_text('[machine]\nname = "laptop"\n')
+
+    assert main(["--config", str(cfg_file), "pull", "mini-host"]) == 0
+
+    assert [c[-2] for c in calls] == [
+        "mini-host:.local/share/ai-session-capture/sessions/",
+        "mini-host:.local/share/ai-session-capture/daily/",
+    ]
+    for cmd in calls:
+        # Own subtree is protected; only Markdown travels; never --delete.
+        assert "--exclude=/laptop/" in cmd
+        assert cmd.index("--include=*.md") < cmd.index("--exclude=*")
+        assert not any(a.startswith("--delete") for a in cmd)
+        # No archive mode: -a would copy remote symlinks and permissions.
+        assert "-rt" in cmd and "-a" not in cmd
+
+    capsys.readouterr()
+    assert main(["--config", str(cfg_file), "search", "zebra", "--machine", "mini"]) == 0
+    assert "mini/hermes · hermes-tui · remote-s" in capsys.readouterr().out
+
+
+def test_pull_leaves_local_index_rows_alone_and_survives_junk(
+    cli_env, fake_projects_root, monkeypatch, capsys
+):
+    """A pull must not reshape this machine's rows (the old full rebuild
+    collapsed per-day rows), must index even when rsync reported nothing
+    new, and must not die on a dangling symlink in the archive."""
+    from ai_session_capture import search as search_mod
+
+    _seed_session(fake_projects_root, "2026-04-20")
+    cfg_file = cli_env / "c.toml"
+    cfg_file.write_text('[machine]\nname = "laptop"\n')
+    assert main(["--config", str(cfg_file), "--date", "2026-04-20", "daily"]) == 0
+
+    def local_rows():
+        with search_mod.connect() as conn:
+            return [tuple(r) for r in conn.execute(
+                "SELECT id, date, content_hash, indexed_at FROM sessions "
+                "WHERE machine = 'laptop' ORDER BY id, date")]
+
+    before = local_rows()
+    assert before
+
+    base = cli_env / ".local" / "share" / "ai-session-capture" / "sessions"
+    md = base / "mini" / "hermes" / "hermes-tui" / "2026-04-20_remote.md"
+    md.parent.mkdir(parents=True)
+    md.write_text(_REMOTE_MD)
+    (md.parent / "dangling.md").symlink_to(md.parent / "nope")
+
+    calls: list = []
+    monkeypatch.setattr(
+        "ai_session_capture.cli.subprocess.run", _fake_rsync(calls, deliver=False)
+    )
+    assert main(["--config", str(cfg_file), "pull", "mini-host"]) == 0
+    assert local_rows() == before
+
+    # A stale copy of the same session (renamed on the remote) must not
+    # make the index flip-flop: a second pull changes nothing.
+    stale = md.with_name("2026-04-19_old-name.md")
+    stale.write_text(_REMOTE_MD.replace("zebra", "okapi"))
+    os.utime(stale, (1, 1))
+    assert search_mod.index_foreign_from_disk(base.parent, "laptop") == (0, 0)
+    capsys.readouterr()
+    assert main(["--config", str(cfg_file), "search", "zebra", "--machine", "mini"]) == 0
+    assert "remote-s" in capsys.readouterr().out
+
+
+def test_pull_rejects_option_like_host(cli_env, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr("ai_session_capture.cli.subprocess.run", _fake_rsync(calls))
+    assert main(["--config", "/nonexistent.toml", "pull", "--", "-oProxyCommand=x"]) == 1
+    assert calls == []
+
+
+def test_pull_host_with_explicit_remote_dir(cli_env, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(
+        "ai_session_capture.cli.subprocess.run", _fake_rsync(calls, deliver=False)
+    )
+    assert main(["--config", "/nonexistent.toml", "pull", "box:/srv/archive"]) == 0
+    assert calls[0][-2] == "box:/srv/archive/sessions/"
+
+
+def test_pull_reports_unreachable_host_without_raising(cli_env, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(
+        "ai_session_capture.cli.subprocess.run", _fake_rsync(calls, returncode=255)
+    )
+    assert main(["--config", "/nonexistent.toml", "pull", "down-host", "other"]) == 1
+    # One failed attempt per host: a dead host is not retried for daily/.
+    assert [c[-2].split(":")[0] for c in calls] == ["down-host", "other"]
+
+
+def test_pull_without_hosts_never_shells_out(cli_env, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr("ai_session_capture.cli.subprocess.run", _fake_rsync(calls))
+    assert main(["--config", "/nonexistent.toml", "pull"]) == 0
+    assert calls == []
+
+
+def test_daily_pulls_configured_sync_hosts(cli_env, fake_projects_root, monkeypatch):
+    """[sync].hosts is wired: daily pulls after capture, and an
+    unreachable host does not fail the local run."""
+    _seed_session(fake_projects_root, "2026-04-20")
+    calls: list = []
+    monkeypatch.setattr(
+        "ai_session_capture.cli.subprocess.run", _fake_rsync(calls, returncode=255)
+    )
+    cfg_file = cli_env / "c.toml"
+    cfg_file.write_text('[sync]\nhosts = ["mini-host"]\n')
+
+    assert main(["--config", str(cfg_file), "--date", "2026-04-20", "daily"]) == 0
+    assert calls and calls[0][-2].startswith("mini-host:")
+
+    calls.clear()
+    assert main(["--config", "/nonexistent.toml", "--date", "2026-04-20", "daily"]) == 0
+    assert calls == []
