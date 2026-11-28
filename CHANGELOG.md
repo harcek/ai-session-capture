@@ -3,6 +3,17 @@
 Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 version numbers are semver-ish (0.x while the layout settles).
 
+## [Unreleased]
+
+### Fixed
+
+- **One Mac no longer becomes several machines.** On macOS the
+  default machine name now comes from `scutil --get LocalHostName`
+  instead of `socket.gethostname()`, which follows the current
+  network's DHCP/DNS (`mac.fritz.box`, `Mac`, …) and had split one
+  laptop's archive across four subtrees. Explicit `[machine].name`
+  still wins.
+
 ## [0.3.0] — 2026-04-30
 
 Multi-machine ingestion. Sessions now carry a `machine` discriminator

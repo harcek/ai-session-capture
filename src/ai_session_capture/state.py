@@ -15,6 +15,7 @@ import os
 import platform
 import re
 import subprocess
+import sys
 import tempfile
 from contextlib import contextmanager
 from datetime import datetime
@@ -134,18 +135,41 @@ def migrate_archive_to_per_machine(cfg, machine: str) -> None:
 _MACHINE_NAME_RE = re.compile(r"[^a-z0-9_-]+")
 
 
+def _hostname() -> str:
+    """This machine's name, from the most stable source available.
+
+    On macOS ``socket.gethostname()`` follows whatever the current
+    network's DHCP/DNS hands out — the same laptop reported
+    ``My-MacBook-Pro.local``, ``mac.fritz.box`` and ``Mac`` on
+    different networks, splitting one machine's archive across three
+    subtrees. ``LocalHostName`` (the Bonjour name from Sharing
+    settings) doesn't move, so prefer it there.
+    """
+    import socket
+
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(
+                ["/usr/sbin/scutil", "--get", "LocalHostName"],
+                capture_output=True, text=True, timeout=5, check=False,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        if out:
+            return out
+    return socket.gethostname()
+
+
 def resolve_machine_name(cfg) -> str:
     """Return a stable machine identity for this run.
 
     ``cfg.machine.name`` wins if set (after sanitization). Empty
-    falls back to ``socket.gethostname()``. The resolved name is
+    falls back to :func:`_hostname`. The resolved name is
     lowercased, has any trailing ``.local`` stripped, and any
     character outside ``[a-z0-9_-]`` collapsed to ``-``. An entirely
     blank result becomes ``"unknown"`` so paths are never empty.
     """
-    import socket
-
-    raw = (cfg.machine.name or socket.gethostname() or "").strip().lower()
+    raw = (cfg.machine.name or _hostname() or "").strip().lower()
     if raw.endswith(".local"):
         raw = raw[: -len(".local")]
     cleaned = _MACHINE_NAME_RE.sub("-", raw).strip("-")

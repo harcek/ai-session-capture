@@ -178,8 +178,9 @@ def test_resolve_machine_name_sanitizes_disallowed_chars():
 
 
 def test_resolve_machine_name_falls_back_to_hostname(monkeypatch):
-    """Empty cfg.machine.name → socket.gethostname()."""
+    """Empty cfg.machine.name → socket.gethostname() (non-macOS)."""
     from ai_session_capture.config import Config
+    monkeypatch.setattr(st.sys, "platform", "linux")
     monkeypatch.setattr("socket.gethostname", lambda: "WORKSTATION.local")
     cfg = Config()
     assert st.resolve_machine_name(cfg) == "workstation"
@@ -189,9 +190,35 @@ def test_resolve_machine_name_blank_falls_back_to_unknown(monkeypatch):
     """If both cfg and hostname are blank, return `unknown` so paths
     are never empty (path-traversal-adjacent footgun)."""
     from ai_session_capture.config import Config
+    monkeypatch.setattr(st.sys, "platform", "linux")
     monkeypatch.setattr("socket.gethostname", lambda: "")
     cfg = Config()
     assert st.resolve_machine_name(cfg) == "unknown"
+
+
+def test_resolve_machine_name_on_macos_ignores_network_hostname(monkeypatch):
+    """macOS gethostname() follows DHCP (`mac.fritz.box`); the archive
+    must key on LocalHostName so one laptop stays one machine."""
+    from ai_session_capture.config import Config
+    monkeypatch.setattr(st.sys, "platform", "darwin")
+    monkeypatch.setattr("socket.gethostname", lambda: "mac.fritz.box")
+    monkeypatch.setattr(
+        st.subprocess, "run",
+        lambda *a, **k: st.subprocess.CompletedProcess(a, 0, "My-MacBook-Pro\n", ""),
+    )
+    assert st.resolve_machine_name(Config()) == "my-macbook-pro"
+
+
+def test_resolve_machine_name_on_macos_falls_back_when_scutil_fails(monkeypatch):
+    from ai_session_capture.config import Config
+
+    def boom(*a, **k):
+        raise FileNotFoundError("scutil")
+
+    monkeypatch.setattr(st.sys, "platform", "darwin")
+    monkeypatch.setattr("socket.gethostname", lambda: "fallback-host.local")
+    monkeypatch.setattr(st.subprocess, "run", boom)
+    assert st.resolve_machine_name(Config()) == "fallback-host"
 
 
 # --- migrate_archive_to_per_machine ---------------------------------------
