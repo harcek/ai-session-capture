@@ -185,6 +185,8 @@ def test_project_derived_from_cwd_path(fake_codex_root):
         "# AGENTS.md instructions for /home/x/y\n<INSTRUCTIONS>\n…",
         "<user_instructions>do the thing</user_instructions>",
         "<system>act professional</system>",
+        "<recommended_plugins>\nHere is a list of plugins…</recommended_plugins>",
+        '<external_codex_apps_open_page>{"url": "x"}</external_codex_apps_open_page>',
     ],
 )
 def test_priming_blocks_skipped(fake_codex_root, priming_text):

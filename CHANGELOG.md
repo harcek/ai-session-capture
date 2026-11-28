@@ -13,6 +13,10 @@ version numbers are semver-ish (0.x while the layout settles).
   network's DHCP/DNS (`mac.fritz.box`, `Mac`, …) and had split one
   laptop's archive across four subtrees. Explicit `[machine].name`
   still wins.
+- **Codex sessions titled `<recommended_plugins> Here is a list…`.**
+  Two newer Codex priming blocks (`<recommended_plugins>`,
+  `<external_codex_apps_open_page>`) weren't recognized as synthetic,
+  so they became the session title and first turn.
 
 ## [0.3.0] — 2026-04-30
 

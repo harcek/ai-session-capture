@@ -37,6 +37,8 @@ _SYSTEM_PRIMING_MARKERS = (
     "<environment_context",
     "<user_instructions",
     "<system",
+    "<recommended_plugins",
+    "<external_codex_apps_open_page",
     "# AGENTS.md instructions",
     "# CLAUDE.md instructions",
 )
