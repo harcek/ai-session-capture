@@ -59,8 +59,12 @@ SENSITIVE_BASH = re.compile(
         printenv\b                     |
         set\s*(?:$|\|)                 |
         export\s*(?:$|\|)              |
-        cat\s+[^\s]*
-          (?:\.env(?:\..+)?|\.netrc|\.pgpass|id_rsa|id_ed25519|\.pem|\.key|credentials(?:\.json)?)
+        (?:cat|head|tail|less|more|bat|grep|egrep|rg|ag|awk|sed|source)
+          \s(?:
+            (?:[^;|&\n]*[\s/"'=])?
+            (?:\.env(?:\..+)?|\.netrc|\.pgpass|id_rsa|id_ed25519|credentials(?:\.json)?)
+            | [^;|&\n]*(?:\.pem|\.key)\b
+          )
                                         |
         aws\s+(?:configure|sts\s+get-caller-identity)
                                         |

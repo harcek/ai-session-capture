@@ -99,11 +99,12 @@ _SINGLE_LINE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 # at sensitivity. Matches `export FOO=bar`, `FOO=bar`, `FOO="bar"`, etc.
 _ENV_ASSIGN = re.compile(
     r"""
-    ^[ \t]*
+    (?<![A-Za-z0-9_])              # anywhere, not just line start: grep
+                                    # output is ``.env:11:KEY=value``
     (?:export[ \t]+)?
     ([A-Z][A-Z0-9_]{2,})            # key (group 1)
     [ \t]*=[ \t]*
-    (?:"([^"]{4,})"|'([^']{4,})'|([^\s#]{4,}))   # quoted or bare value (2/3/4)
+    (?:"([^"]{4,})"|'([^']{4,})'|([^\s#`]{4,}))  # quoted or bare value (2/3/4)
     """,
     re.MULTILINE | re.VERBOSE,
 )

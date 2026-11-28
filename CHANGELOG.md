@@ -5,6 +5,17 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ## [Unreleased]
 
+### Security
+
+- **`KEY=value` is redacted anywhere on a line**, not only at line
+  start — `grep` output (`.env:11:API_KEY=…`) and Markdown-wrapped
+  tool results previously kept the value when it had no vendor
+  prefix. Structural drops now also cover `grep` / `rg` / `head` /
+  `tail` / `sed` / `awk` / `source` on credential files, not just
+  `cat`. Archives rendered by earlier versions keep what they
+  already contain; re-run `backfill`, and re-redact sessions whose
+  sources are gone.
+
 ### Fixed
 
 - **One Mac no longer becomes several machines.** On macOS the

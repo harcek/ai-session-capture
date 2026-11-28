@@ -187,3 +187,18 @@ def test_anthropic_key_precedence_over_openai():
     redacted, report = redact(text)
     assert "ANTHROPIC_KEY" in redacted
     assert key not in redacted
+
+
+def test_env_assignment_redacted_mid_line():
+    """grep output prefixes the assignment (``.env:11:KEY=value``) and the
+    renderer wraps it in Markdown; a line-start anchor missed both. The
+    value is a bare 32-hex key no vendor pattern recognises."""
+    key = "0123456789abcdef0123456789abcdef"
+    for text in (
+        f".env:11:FMP_API_KEY={key} … [+1459 chars]",
+        f"- **Bash**: `/p/.env:FMP_API_KEY={key}`",
+    ):
+        out, report = redact(text)
+        assert key not in out
+        assert sum(report.counts.values()) == 1
+    assert redact("PATH=/usr/local/bin")[0] == "PATH=/usr/local/bin"

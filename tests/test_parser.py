@@ -408,3 +408,17 @@ def test_sidechain_flag_preserved(fake_projects_root):
     records = list(parse_file(jsonl))
     assert len(records) == 1
     assert records[0].is_sidechain is True
+
+
+@pytest.mark.parametrize("cmd,sensitive", [
+    ("grep -n FMP ~/proj/.env", True),
+    ("rg KEY -g '.env*' .", True),
+    ("tail -5 credentials.json", True),
+    ("head ~/.ssh/id_ed25519", True),
+    ("cat server.pem", True),
+    ("grep -rn environment src/", False),
+    ("grep foo src/main.py", False),
+])
+def test_sensitive_bash_covers_readers_other_than_cat(cmd, sensitive):
+    from ai_session_capture.parser import is_sensitive_bash
+    assert is_sensitive_bash(cmd) is sensitive
