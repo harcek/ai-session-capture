@@ -3,6 +3,16 @@
 Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 version numbers are semver-ish (0.x while the layout settles).
 
+## [Unreleased]
+
+### Fixed
+
+- **Cowork sessions newer than mid-September were not captured.** The
+  desktop app now names a session directory by the first 8 hex chars
+  of its id and nests some sessions under `agent/`; the adapter only
+  globbed `local_*`. Both shapes are found now, and the short-named
+  directory still resolves its `local_<id>.json` metadata.
+
 ## [0.4.0] — 2026-11-26
 
 Two more agents and the missing last mile of multi-machine: archives

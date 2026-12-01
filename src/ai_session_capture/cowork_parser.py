@@ -7,6 +7,10 @@ transcript is an ordinary Claude Code JSONL — just not under
     <root>/<org>/<account>/local_<id>.json                      session metadata
     <root>/<org>/<account>/local_<id>/.claude/projects/*/*.jsonl  transcript
 
+Newer app builds name the session directory by the first 8 hex chars of
+the id (metadata keeps the full ``local_<id>.json`` name) and nest some
+sessions one level deeper (``agent/local_ditto_<id>/``); both are found.
+
 That means the whole Claude parser (including its structural drops) is
 reused verbatim; this module only finds the files and relabels the
 records with ``source="cowork"`` and a project taken from the metadata.
@@ -48,7 +52,8 @@ def iter_cowork_jsonls(root: Path | None = None) -> Iterator[Path]:
     root = root or default_cowork_root()
     if not root.exists():
         return
-    yield from sorted(root.glob("*/*/local_*/.claude/projects/*/*.jsonl"))
+    tail = ".claude/projects/*/*.jsonl"
+    yield from sorted([*root.glob(f"*/*/*/{tail}"), *root.glob(f"*/*/*/*/{tail}")])
 
 
 def _session_info(jsonl: Path) -> dict:
@@ -58,8 +63,11 @@ def _session_info(jsonl: Path) -> dict:
     sessions) and yields ``{}`` — the transcript is still captured.
     """
     session_dir = jsonl.parents[3]  # local_<id>/.claude/projects/<proj>/<f>.jsonl
+    info = session_dir.with_suffix(".json")
+    if not info.exists():  # short dir name: <id[:8]>/ beside local_<id>.json
+        info = next(session_dir.parent.glob(f"local_{session_dir.name}-*.json"), info)
     try:
-        fd = os.open(session_dir.with_suffix(".json"), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(info, os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError):

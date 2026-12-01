@@ -119,3 +119,21 @@ def test_audit_log_and_subagent_files_are_not_ingested(cowork_root):
 
 def test_missing_root_yields_nothing(tmp_path):
     assert list(iter_cowork_jsonls(tmp_path / "nope")) == []
+
+
+def test_short_named_session_dir_is_found_with_its_metadata(cowork_root):
+    """Newer app builds name the dir by the id's first 8 hex chars while
+    the metadata keeps the full ``local_<id>.json`` name."""
+    jsonl = _session(cowork_root, "ffc634fc", [_turn("user", "hello")], None)
+    (jsonl.parents[4] / "local_ffc634fc-aaaa-bbbb-cccc-dddddddddddd.json").write_text(
+        json.dumps({"title": "Short", "userSelectedFolders": ["/Users/x/acme"]}),
+        encoding="utf-8",
+    )
+    assert list(iter_cowork_jsonls()) == [jsonl]
+    assert {r.project for r in parse_cowork_file(jsonl)} == {"acme"}
+    assert collect_cowork_meta(jsonl)[SID].custom_title == "Short"
+
+
+def test_nested_agent_session_dir_is_found(cowork_root):
+    jsonl = _session(cowork_root, "agent/local_ditto_x", [_turn("user", "hello")], {})
+    assert list(iter_cowork_jsonls()) == [jsonl]
