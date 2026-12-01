@@ -238,3 +238,19 @@ def test_hermes_session_ids_use_the_tail_for_uniqueness():
         "2026-09-22_20-53_1_a1b2c3_same-title.md",
         "2026-09-22_20-53_7_d4e5f6_same-title.md",
     }
+
+
+def test_codex_session_ids_use_the_tail_for_uniqueness():
+    """Codex ids are UUIDv7: the first 8 hex chars are a timestamp that
+    only changes every ~65 s, so parallel runs of one prompt collided."""
+    cfg = Config()
+    ts = datetime(2026, 9, 22, 20, 53, tzinfo=UTC)
+    names = {
+        session_filename(
+            SessionNaming(session_id=sid, project_raw="p", first_ts=ts,
+                          custom_title="Same Title", first_prompt=None, source="codex"),
+            cfg, UTC,
+        )
+        for sid in ("01a15881-aaaa-7bbb-8ccc-0000000000a1", "01a15881-aaaa-7bbb-8ccc-0000000000b2")
+    }
+    assert len(names) == 2

@@ -7,6 +7,14 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ### Fixed
 
+- **Codex sessions started in the same minute overwrote each other.**
+  Codex ids are UUIDv7, so the 8-char prefix used in the filename is a
+  timestamp shared by every session started within ~65 s; parallel
+  runs with the same title and project rendered to one file. Codex
+  filenames now use the id's last 8 chars (as Hermes already does).
+  Existing Codex files are re-rendered under the new name on the next
+  `backfill`; remove the old-named copies afterwards.
+
 - **Compressed Codex rollouts were invisible.** Codex compresses older
   rollouts in place to `rollout-*.jsonl.zst`; the adapter only globbed
   `.jsonl`, so a session compressed before its first capture was never
