@@ -666,3 +666,30 @@ def test_argv_list_command_form(fake_codex_root):
     assert asst.tool_calls[0]["dropped"] is True
     last_user = [r for r in records if r.kind == "user"][-1]
     assert last_user.tool_results[0]["content"] == ""
+
+
+def _write_zst(path: Path, entries: list[dict]) -> Path:
+    import zstandard
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = "".join(json.dumps(e) + "\n" for e in entries).encode()
+    path.write_bytes(zstandard.ZstdCompressor().compress(raw))
+    return path
+
+
+def test_compressed_rollout_is_found_and_parsed(fake_codex_root):
+    """Codex compresses older rollouts in place to ``.jsonl.zst``."""
+    zst = _write_zst(
+        fake_codex_root / "2026" / "04" / "22" / "rollout-old.jsonl.zst",
+        [_meta(session_id="sess-z"), _user_msg("hello"), _assistant_msg("hi")],
+    )
+    assert list(iter_codex_jsonls()) == [zst]
+    assert [r.content for r in parse_codex_file(zst)] == ["hello", "hi"]
+    assert "sess-z" in collect_codex_meta(zst)
+
+
+def test_plain_rollout_wins_over_its_compressed_copy(fake_codex_root):
+    day = fake_codex_root / "2026" / "04" / "22"
+    plain = write_codex(day / "rollout-a.jsonl", [_meta(), _user_msg("hello")])
+    _write_zst(day / "rollout-a.jsonl.zst", [_meta(), _user_msg("hello")])
+    assert list(iter_codex_jsonls()) == [plain]

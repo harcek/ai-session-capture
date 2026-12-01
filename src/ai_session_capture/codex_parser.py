@@ -14,6 +14,7 @@ decisions behind this module.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -69,7 +70,23 @@ def iter_codex_jsonls(root: Path | None = None) -> Iterator[Path]:
     root = root or default_codex_root()
     if not root.exists():
         return
-    yield from sorted(root.rglob("rollout-*.jsonl"))
+    plain = set(root.rglob("rollout-*.jsonl"))
+    # Codex compresses older rollouts in place; skip a .zst whose plain
+    # twin still exists so the session isn't parsed twice.
+    packed = {p for p in root.rglob("rollout-*.jsonl.zst") if p.with_suffix("") not in plain}
+    yield from sorted(plain | packed)
+
+
+def _open_text(path: Path):
+    """Open a rollout for reading text, transparently decompressing ``.zst``."""
+    f = os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb")
+    if path.suffix != ".zst":
+        return io.TextIOWrapper(f, encoding="utf-8", errors="replace")
+    try:
+        from compression import zstd  # Python 3.14+
+    except ImportError:
+        import zstandard as zstd
+    return zstd.open(f, "rt", encoding="utf-8", errors="replace")
 
 
 def _iter_raw_lines(path: Path, root: Path) -> Iterator[dict]:
@@ -80,8 +97,7 @@ def _iter_raw_lines(path: Path, root: Path) -> Iterator[dict]:
     + ``MAX_LINE_BYTES`` so a tightening of one applies to both.
     """
     resolved = assert_under_root(path, root)
-    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as f:
+    with _open_text(resolved) as f:
         for line in f:
             if len(line) > MAX_LINE_BYTES:
                 logger.debug(

@@ -7,6 +7,13 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ### Fixed
 
+- **Compressed Codex rollouts were invisible.** Codex compresses older
+  rollouts in place to `rollout-*.jsonl.zst`; the adapter only globbed
+  `.jsonl`, so a session compressed before its first capture was never
+  archived. Both are read now (a `.zst` is skipped while its plain twin
+  exists). Adds the `zstandard` dependency on Python < 3.14; 3.14+ uses
+  the stdlib `compression.zstd`.
+
 - **Cowork sessions newer than mid-September were not captured.** The
   desktop app now names a session directory by the first 8 hex chars
   of its id and nests some sessions under `agent/`; the adapter only
