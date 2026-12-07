@@ -54,6 +54,8 @@ class ContentConfig:
     tool_results: str = "summary"  # "off" | "summary" | "full"
     sidechain: str = "summary"  # "off" | "summary" | "full"
     slash_commands: bool = True
+    # Capture subagent threads as sessions of source "<source>-subagent".
+    subagents: bool = False
 
 
 @dataclass

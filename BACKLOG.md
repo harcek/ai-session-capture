@@ -69,14 +69,6 @@ refactors deferred during /simplify.
 
 ## ◇ Backlog
 
-### `--source` runs clobber daily indexes
-
-`daily --source X` / `backfill --source X` render each touched daily
-index from the records of X alone and overwrite the file, dropping
-every other source's rows for that date. Either skip the daily-index
-write when the run is not all-sources, or merge with the rows already
-in the file. Workaround today: follow with a full `backfill`.
-
 ### `coverage` — source store vs archive self-check
 
 Two adapters went blind for weeks after upstream layout changes
@@ -87,19 +79,6 @@ session ids present in the source store but absent from the archive
 Hermes sources, subagent threads) called out — and the scheduled run
 should warn when a source that has files yields nothing new for N
 days.
-
-### Codex `archived_sessions/` is not scanned
-
-Sessions the user archives in Codex move to
-`$CODEX_HOME/archived_sessions/`. One archived before its first
-capture is never rendered. Scan it as a second root (path-containment
-check must accept it).
-
-### Subagent transcripts (Claude Code / Cowork) are not captured
-
-`<project>/<session>/subagents/agent-*.jsonl` sits one level below the
-adapters' glob. Decide whether to render them (as sidechain content of
-the parent session) or document the omission.
 
 ### Hermes backfill: stream per session
 

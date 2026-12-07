@@ -27,6 +27,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from .parser import Record, SessionMeta, collect_session_meta, parse_file
+from .subagents import GLOB as SUBAGENT_GLOB
 
 logger = logging.getLogger("csc")
 
@@ -52,17 +53,34 @@ def iter_cowork_jsonls(root: Path | None = None) -> Iterator[Path]:
     root = root or default_cowork_root()
     if not root.exists():
         return
-    tail = ".claude/projects/*/*.jsonl"
-    yield from sorted([*root.glob(f"*/*/*/{tail}"), *root.glob(f"*/*/*/*/{tail}")])
+    yield from _glob(root, "*.jsonl")
 
 
-def _session_info(jsonl: Path) -> dict:
-    """Load ``local_<id>.json`` for the session dir that owns ``jsonl``.
+def iter_cowork_subagent_jsonls(root: Path | None = None) -> Iterator[Path]:
+    """Yield every subagent thread transcript (see ``subagents.py``)."""
+    root = root or default_cowork_root()
+    if not root.exists():
+        return
+    yield from _glob(root, SUBAGENT_GLOB)
+
+
+def cowork_subagent_project(jsonl: Path) -> str:
+    """Project of the Cowork session that owns a subagent transcript."""
+    # local_<id>/.claude/projects/<proj>/<session>/subagents/<f>.jsonl
+    return _project(_session_info(jsonl.parents[5]))
+
+
+def _glob(root: Path, leaf: str) -> list[Path]:
+    tail = f".claude/projects/*/{leaf}"
+    return sorted([*root.glob(f"*/*/*/{tail}"), *root.glob(f"*/*/*/*/{tail}")])
+
+
+def _session_info(session_dir: Path) -> dict:
+    """Load ``local_<id>.json`` for a Cowork session directory.
 
     Missing or malformed metadata is normal (archived / in-flight
     sessions) and yields ``{}`` — the transcript is still captured.
     """
-    session_dir = jsonl.parents[3]  # local_<id>/.claude/projects/<proj>/<f>.jsonl
     info = session_dir.with_suffix(".json")
     if not info.exists():  # short dir name: <id[:8]>/ beside local_<id>.json
         info = next(session_dir.parent.glob(f"local_{session_dir.name}-*.json"), info)
@@ -90,7 +108,7 @@ def _project(info: dict) -> str:
 def parse_cowork_file(path: Path, root: Path | None = None) -> Iterator[Record]:
     """Yield Records from one Cowork transcript, relabelled for this source."""
     root = root or default_cowork_root()
-    project = _project(_session_info(path))
+    project = _project(_session_info(path.parents[3]))
     for rec in parse_file(path, root=root):
         rec.source = "cowork"
         rec.project = project
@@ -103,7 +121,7 @@ def collect_cowork_meta(
     """Claude-style meta scan, with the Cowork session title as fallback title."""
     root = root or default_cowork_root()
     out = collect_session_meta(path, root=root)
-    title = _session_info(path).get("title")
+    title = _session_info(path.parents[3]).get("title")
     if isinstance(title, str) and title:
         for meta in out.values():
             if not meta.custom_title:

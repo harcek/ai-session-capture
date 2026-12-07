@@ -5,6 +5,18 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ## [Unreleased]
 
+### Added
+
+- **Subagent threads** (`[content] subagents = true`, off by default).
+  Claude Code and Cowork keep each subagent's conversation in
+  `<session>/subagents/agent-*.jsonl`; with the switch on, every
+  thread is captured as its own session under the source
+  `claude-subagent` / `cowork-subagent`, titled
+  `<agent type>: <description>`, with the same structural drops and
+  redaction. `search` and the MCP listing tools leave threads out
+  unless that source is named; daily indexes never list them. See
+  [ADR-0008](docs/adr/0008-subagent-threads-as-separate-sessions.md).
+
 ### Fixed
 
 - **Codex `archived_sessions/` is scanned.** A session archived in

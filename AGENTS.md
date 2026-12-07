@@ -60,6 +60,7 @@ src/ai_session_capture/
   codex_parser.py  — Codex rollout JSONL stream + structural drops
   cowork_parser.py — Claude Cowork sessions (delegates to parser.py)
   hermes_parser.py — Hermes state.db, read-only SQLite + structural drops
+  subagents.py     — Claude Code / Cowork subagent threads (opt-in)
   redact.py        — regex redaction + injection neutralization
   render.py        — Jinja2 session + daily-index rendering
   state.py         — flock, atomic writes, cursor hashes, logging

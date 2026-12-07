@@ -29,8 +29,10 @@ from .codex_parser import (
 from .config import Config, default_config_path
 from .cowork_parser import (
     collect_cowork_meta,
+    cowork_subagent_project,
     default_cowork_root,
     iter_cowork_jsonls,
+    iter_cowork_subagent_jsonls,
     parse_cowork_file,
 )
 from .hermes_parser import (
@@ -66,6 +68,13 @@ from .state import (
     state_dir,
     write_at,
     write_last_error,
+)
+from .subagents import SUFFIX as SUBAGENT_SUFFIX
+from .subagents import (
+    collect_subagent_meta,
+    is_subagent_source,
+    iter_subagent_jsonls,
+    parse_subagent_file,
 )
 
 # Recognized values for the --source CLI flag.
@@ -173,6 +182,11 @@ def _load_all_records(
                 records.extend(parse_file(jsonl, root=root))
             except Exception as e:  # noqa: BLE001
                 logger.warning("skipped %s: %s", jsonl, e)
+        for jsonl in iter_subagent_jsonls(root) if cfg.content.subagents else ():
+            try:
+                records.extend(parse_subagent_file(jsonl, root, source="claude"))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("skipped %s: %s", jsonl, e)
 
     if "codex" in sources:
         codex_root = default_codex_root()
@@ -187,6 +201,14 @@ def _load_all_records(
         for jsonl in iter_cowork_jsonls(cowork_root):
             try:
                 records.extend(parse_cowork_file(jsonl, root=cowork_root))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("skipped %s: %s", jsonl, e)
+        for jsonl in iter_cowork_subagent_jsonls(cowork_root) if cfg.content.subagents else ():
+            try:
+                records.extend(parse_subagent_file(
+                    jsonl, cowork_root, source="cowork",
+                    project=cowork_subagent_project(jsonl),
+                ))
             except Exception as e:  # noqa: BLE001
                 logger.warning("skipped %s: %s", jsonl, e)
 
@@ -226,6 +248,11 @@ def _load_all_meta(
                 out.update(collect_session_meta(jsonl, root=root))
             except Exception as e:  # noqa: BLE001
                 logger.warning("meta-skipped %s: %s", jsonl, e)
+        for jsonl in iter_subagent_jsonls(root) if cfg.content.subagents else ():
+            try:
+                out.update(collect_subagent_meta(jsonl, root))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("meta-skipped %s: %s", jsonl, e)
 
     if "codex" in sources:
         codex_root = default_codex_root()
@@ -240,6 +267,11 @@ def _load_all_meta(
         for jsonl in iter_cowork_jsonls(cowork_root):
             try:
                 out.update(collect_cowork_meta(jsonl, root=cowork_root))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("meta-skipped %s: %s", jsonl, e)
+        for jsonl in iter_cowork_subagent_jsonls(cowork_root) if cfg.content.subagents else ():
+            try:
+                out.update(collect_subagent_meta(jsonl, cowork_root))
             except Exception as e:  # noqa: BLE001
                 logger.warning("meta-skipped %s: %s", jsonl, e)
 
@@ -276,6 +308,17 @@ def _render_all_sessions(
     return out
 
 
+def _main_sessions(renders: list[SessionRender]) -> list[SessionRender]:
+    """Drop subagent threads — a daily index lists the sessions a person
+    ran; one busy session can spawn dozens of threads."""
+    # relpath = sessions/<machine>/<source>/<project>/<file>
+    return [sr for sr in renders if not is_subagent_source(sr.relpath.parts[2])]
+
+
+def _main_records(records: list) -> list:
+    return [r for r in records if not is_subagent_source(r.source)]
+
+
 def _parse_date(value: str) -> date:
     return date.fromisoformat(value)
 
@@ -309,7 +352,10 @@ def cmd_daily(args, cfg: Config, logger: logging.Logger) -> int:
         r for r in records
         if r.timestamp and r.timestamp.astimezone(tz).date() == target
     ]
-    index = render_daily_index(target, renders, cfg, tz, all_records=day_records, machine=machine)
+    index = render_daily_index(
+        target, _main_sessions(renders), cfg, tz,
+        all_records=_main_records(day_records), machine=machine,
+    )
 
     if args.dry_run:
         sys.stdout.write(f"# daily index ({index.relpath})\n\n{index.markdown}\n")
@@ -438,7 +484,8 @@ def cmd_backfill(args, cfg: Config, logger: logging.Logger) -> int:
                 if r.timestamp and r.timestamp.astimezone(tz).date() == d
             ]
             index = render_daily_index(
-                d, renders, cfg, tz, all_records=day_records, machine=machine
+                d, _main_sessions(renders), cfg, tz,
+                all_records=_main_records(day_records), machine=machine,
             )
             if args.dry_run:
                 logger.info("dry-run daily %s: %d chars", d, len(index.markdown))
@@ -821,8 +868,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("query", nargs="?", help="FTS5 query (phrases, AND/OR/NOT, prefix*)")
     sp.add_argument("--project", help="filter to sessions from this project")
     sp.add_argument(
-        "--source", choices=source_choices, default=SOURCE_ALL,
-        help="filter results by adapter source (default: all)",
+        "--source",
+        choices=(*source_choices, *(s + SUBAGENT_SUFFIX for s in ("claude", "cowork"))),
+        default=SOURCE_ALL,
+        help="filter results by adapter source (default: all, minus subagent "
+             "threads — name `claude-subagent` / `cowork-subagent` to search those)",
     )
     sp.add_argument(
         "--machine",

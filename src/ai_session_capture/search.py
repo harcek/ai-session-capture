@@ -533,6 +533,10 @@ class SearchResult:
     machine: str = "unknown"
 
 
+# Subagent threads (source "<source>-subagent") are bulky agent-to-agent
+# traffic: queries skip them unless that source is asked for by name.
+_NO_THREADS = "{col} NOT LIKE '%-subagent'"
+
 SEARCH_LIMIT_MIN = 1
 SEARCH_LIMIT_MAX = 1000
 SEARCH_LIMIT_DEFAULT = 20
@@ -582,6 +586,8 @@ def search(
     if source:
         conditions.append("s.source = ?")
         params.append(source)
+    else:
+        conditions.append(_NO_THREADS.format(col="s.source"))
     if machine:
         conditions.append("s.machine = ?")
         params.append(machine)
@@ -678,6 +684,8 @@ def list_projects(
     if source:
         sql += " AND source = ? "
         params.append(source)
+    else:
+        sql += " AND " + _NO_THREADS.format(col="source")
     if machine:
         sql += " AND machine = ? "
         params.append(machine)
@@ -711,6 +719,8 @@ def list_recent(
     if source:
         where.append("source = ?")
         params.append(source)
+    else:
+        where.append(_NO_THREADS.format(col="source"))
     if machine:
         where.append("machine = ?")
         params.append(machine)

@@ -88,9 +88,10 @@ def session_filename(naming: SessionNaming, cfg: Config, tz: ZoneInfo) -> str:
 
     # Hermes ids are ``YYYYMMDD_HHMMSS_<hex>`` and Codex ids are UUIDv7
     # (timestamp first): the head is just the time, the entropy is in
-    # the tail.
+    # the tail. A subagent thread id starts with its parent's id.
     sid = naming.session_id or "unknown"
-    sid_short = (sid[-8:] if naming.source in ("hermes", "codex") else sid[:8]).ljust(8, "0")
+    tail = naming.source in ("hermes", "codex") or naming.source.endswith("-subagent")
+    sid_short = (sid[-8:] if tail else sid[:8]).ljust(8, "0")
 
     slug_source = naming.custom_title or naming.first_prompt
     slug = slugify(
