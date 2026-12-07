@@ -7,6 +7,10 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ### Fixed
 
+- **Codex `archived_sessions/` is scanned.** A session archived in
+  Codex before its first capture moved out of `sessions/` and was
+  never rendered.
+
 - **`--source X` no longer rewrites daily indexes.** `daily` and
   `backfill` built each touched daily index from the records of the
   selected source alone and overwrote the file, dropping every other

@@ -68,12 +68,15 @@ def iter_codex_jsonls(root: Path | None = None) -> Iterator[Path]:
     (e.g., flatter or deeper) still picks up the files.
     """
     root = root or default_codex_root()
-    if not root.exists():
-        return
-    plain = set(root.rglob("rollout-*.jsonl"))
+    # Sessions the user archives move to a sibling directory.
+    roots = [r for r in (root, root.with_name("archived_sessions")) if r.exists()]
+    plain = {p for r in roots for p in r.rglob("rollout-*.jsonl")}
     # Codex compresses older rollouts in place; skip a .zst whose plain
     # twin still exists so the session isn't parsed twice.
-    packed = {p for p in root.rglob("rollout-*.jsonl.zst") if p.with_suffix("") not in plain}
+    packed = {
+        p for r in roots for p in r.rglob("rollout-*.jsonl.zst")
+        if p.with_suffix("") not in plain
+    }
     yield from sorted(plain | packed)
 
 
@@ -96,7 +99,9 @@ def _iter_raw_lines(path: Path, root: Path) -> Iterator[dict]:
     Codex caller always knows it). Uses the shared ``assert_under_root``
     + ``MAX_LINE_BYTES`` so a tightening of one applies to both.
     """
-    resolved = assert_under_root(path, root)
+    archived = root.with_name("archived_sessions")
+    in_archive = path.resolve().is_relative_to(archived)
+    resolved = assert_under_root(path, archived if in_archive else root)
     with _open_text(resolved) as f:
         for line in f:
             if len(line) > MAX_LINE_BYTES:

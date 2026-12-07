@@ -693,3 +693,18 @@ def test_plain_rollout_wins_over_its_compressed_copy(fake_codex_root):
     plain = write_codex(day / "rollout-a.jsonl", [_meta(), _user_msg("hello")])
     _write_zst(day / "rollout-a.jsonl.zst", [_meta(), _user_msg("hello")])
     assert list(iter_codex_jsonls()) == [plain]
+
+
+def test_archived_sessions_dir_is_scanned(fake_codex_root):
+    """Sessions archived in Codex move to a sibling ``archived_sessions/``."""
+    live = write_codex(
+        fake_codex_root / "2026" / "04" / "22" / "rollout-live.jsonl",
+        [_meta(session_id="live"), _user_msg("a")],
+    )
+    archived = write_codex(
+        fake_codex_root.with_name("archived_sessions") / "rollout-arch.jsonl",
+        [_meta(session_id="arch"), _user_msg("b")],
+    )
+    assert set(iter_codex_jsonls()) == {live.resolve(), archived.resolve()}
+    assert [r.session_id for r in parse_codex_file(archived)] == ["arch"]
+    assert "arch" in collect_codex_meta(archived)
