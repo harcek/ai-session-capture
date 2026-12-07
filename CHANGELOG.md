@@ -7,6 +7,12 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ### Fixed
 
+- **`--source X` no longer rewrites daily indexes.** `daily` and
+  `backfill` built each touched daily index from the records of the
+  selected source alone and overwrote the file, dropping every other
+  source's rows for that date. Single-source runs now write session
+  files only and leave the daily index as it is.
+
 - **Codex sessions started in the same minute overwrote each other.**
   Codex ids are UUIDv7, so the 8-char prefix used in the filename is a
   timestamp shared by every session started within ~65 s; parallel

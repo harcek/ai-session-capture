@@ -345,6 +345,10 @@ def cmd_daily(args, cfg: Config, logger: logging.Logger) -> int:
     if mode == "session":
         logger.info("daily %s: %d sessions (%d written), no index (mode=session)",
                     target, len(renders), wrote_n)
+    elif set(sources) != set(KNOWN_SOURCES):
+        # An index built from one source would drop the others' rows.
+        logger.info("daily %s: %d sessions (%d written), index left alone (--source)",
+                    target, len(renders), wrote_n)
     else:
         idx_wrote = write_at(
             output_dir, index.relpath, index.markdown, cursor_key=f"daily:{target.isoformat()}"
@@ -424,7 +428,8 @@ def cmd_backfill(args, cfg: Config, logger: logging.Logger) -> int:
         logger.warning(
             "granularity.mode=\"daily\" is deprecated; treating as session+daily"
         )
-    skip_daily = mode == "session"
+    # A single-source run can't build a complete index; leave it alone.
+    skip_daily = mode == "session" or set(sources) != set(KNOWN_SOURCES)
     if not skip_daily:
         for d in sorted(dates_touched):
             day_records = [

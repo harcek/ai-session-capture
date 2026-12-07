@@ -804,3 +804,37 @@ def test_daily_pulls_configured_sync_hosts(cli_env, fake_projects_root, monkeypa
     calls.clear()
     assert main(["--config", "/nonexistent.toml", "--date", "2026-04-20", "daily"]) == 0
     assert calls == []
+
+
+def _seed_codex(tmp_path, monkeypatch, date_iso):
+    root = tmp_path / "codex_sessions"
+    write_jsonl(
+        root / "2026" / "04" / "20" / "rollout-x.jsonl",
+        [
+            {"type": "session_meta", "timestamp": f"{date_iso}T11:00:00.000Z",
+             "payload": {"id": "codex-sess", "cwd": "/u/proj"}},
+            {"type": "response_item", "timestamp": f"{date_iso}T11:00:01.000Z",
+             "payload": {"type": "message", "role": "user",
+                         "content": [{"type": "input_text", "text": "codex prompt"}]}},
+        ],
+    )
+    monkeypatch.setenv("CODEX_SESSIONS_ROOT", str(root.resolve()))
+
+
+@pytest.mark.parametrize("cmd", [["backfill"], ["--date", "2026-04-20", "daily"]])
+def test_single_source_run_leaves_daily_index_alone(
+    cli_env, fake_projects_root, tmp_path, monkeypatch, cmd
+):
+    """A daily index built from one source's records would drop every
+    other source's rows for that date."""
+    _seed_session(fake_projects_root, "2026-04-20")
+    main(["--config", "/nonexistent.toml", "backfill"])
+    base = cli_env / ".local" / "share" / "ai-session-capture"
+    daily = _find_daily_file(base)
+    before = daily.read_text()
+    assert "[[../../sessions/" in before
+
+    _seed_codex(tmp_path, monkeypatch, "2026-04-20")
+    assert main(["--config", "/nonexistent.toml", *cmd, "--source", "codex"]) == 0
+    assert any(base.rglob("sessions/*/codex/proj/*.md"))
+    assert daily.read_text() == before
