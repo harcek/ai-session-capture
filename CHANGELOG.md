@@ -7,6 +7,15 @@ version numbers are semver-ish (0.x while the layout settles).
 
 ### Added
 
+- **`coverage` command.** Read-only reconciliation of each agent's
+  store against the archive: per source, how many sessions with
+  content exist, how many are archived, how many are pending (started
+  today) and which are missing. Exits 1 when any are missing, so it
+  can be scheduled. `--days N` limits the check to recently active
+  sessions (large Hermes stores are slow to read in full). Two
+  adapters went blind for weeks after upstream layout changes while
+  `daily` logged success; this is the check that would have shown it.
+
 - **Subagent threads** (`[content] subagents = true`, off by default).
   Claude Code and Cowork keep each subagent's conversation in
   `<session>/subagents/agent-*.jsonl`; with the switch on, every

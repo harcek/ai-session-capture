@@ -838,3 +838,27 @@ def test_single_source_run_leaves_daily_index_alone(
     assert main(["--config", "/nonexistent.toml", *cmd, "--source", "codex"]) == 0
     assert any(base.rglob("sessions/*/codex/proj/*.md"))
     assert daily.read_text() == before
+
+
+def test_coverage_flags_a_session_missing_from_the_archive(cli_env, fake_projects_root, capsys):
+    _seed_session(fake_projects_root, "2026-04-20")
+    assert main(["--config", "/nonexistent.toml", "coverage"]) == 1
+    assert "claude" in capsys.readouterr().out
+
+    main(["--config", "/nonexistent.toml", "backfill"])
+    capsys.readouterr()
+    assert main(["--config", "/nonexistent.toml", "coverage"]) == 0
+    row = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("claude"))
+    assert row.split()[1:5] == ["1", "1", "0", "0"]  # in source, archived, pending, missing
+
+
+def test_coverage_treats_todays_sessions_as_pending(cli_env, fake_projects_root, capsys):
+    _seed_session(fake_projects_root, datetime.now(UTC).date().isoformat())
+    assert main(["--config", "/nonexistent.toml", "coverage"]) == 0
+    row = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("claude"))
+    assert row.split()[1:5] == ["1", "0", "1", "0"]
+
+
+def test_coverage_days_ignores_older_sessions(cli_env, fake_projects_root, capsys):
+    _seed_session(fake_projects_root, "2026-04-20")
+    assert main(["--config", "/nonexistent.toml", "coverage", "--days", "7"]) == 0

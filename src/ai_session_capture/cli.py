@@ -605,6 +605,76 @@ REMOTE_DATA_DIR = ".local/share/ai-session-capture"
 _SSH = "ssh -o BatchMode=yes -o ConnectTimeout=10"
 
 
+def _archived_ids(output_dir: Path, machine: str) -> dict[str, dict[str, str]]:
+    """``{source: {session_id: file date}}`` for this machine's rendered files."""
+    out: dict[str, dict[str, str]] = {}
+    for md in (output_dir / "sessions" / machine).glob("*/**/*.md"):
+        source = md.relative_to(output_dir / "sessions" / machine).parts[0]
+        try:
+            with md.open(encoding="utf-8", errors="replace") as f:
+                head = [next(f, "") for _ in range(4)]
+        except OSError:
+            continue
+        for line in head:
+            if line.startswith("session_id:"):
+                sid = line.split(":", 1)[1].strip().strip("'\"")
+                ids = out.setdefault(source, {})
+                ids[sid] = max(ids.get(sid, ""), md.name[:10])
+                break
+    return out
+
+
+def cmd_coverage(args, cfg: Config, logger: logging.Logger) -> int:
+    """Compare what the agents' stores hold with what the archive holds.
+
+    Read-only. A discovery glob that stops matching looks exactly like
+    a quiet day in the run log; this is the check that tells them
+    apart. Exit status 1 when any session with content is missing.
+    """
+    tz = resolve_tz(cfg)
+    machine = resolve_machine_name(cfg)
+    today = datetime.now(tz).date()
+    since = today - timedelta(days=args.days) if args.days else None
+    window = None
+    if since:
+        start = datetime.combine(since, time.min, tzinfo=tz).timestamp()
+        window = (start, datetime.now(tz).timestamp() + 1)
+
+    seen: dict[str, dict[str, list[date]]] = {}
+    for r in _load_all_records(logger, args, _resolve_sources(args), machine, cfg, window):
+        if r.timestamp:
+            days = seen.setdefault(r.source, {}).setdefault(r.session_id, [])
+            days.append(r.timestamp.astimezone(tz).date())
+
+    archived = _archived_ids(Path(cfg.output.dir).expanduser().resolve(), machine)
+    out = [f"{'source':<16}{'in source':>10}{'archived':>10}{'pending':>9}{'MISSING':>9}"
+           f"  {'newest activity':<18}{'newest archived start'}"]
+    missing_total = 0
+    for source in sorted(seen):
+        sessions = {
+            sid: days for sid, days in seen[source].items()
+            if not since or max(days) >= since
+        }
+        have = archived.get(source, {})
+        absent = [sid for sid in sessions if sid not in have]
+        # Sessions that only exist today are rendered by tomorrow's run.
+        pending = [sid for sid in absent if min(sessions[sid]) >= today]
+        missing = sorted(set(absent) - set(pending), key=lambda sid: min(sessions[sid]))
+        missing_total += len(missing)
+        newest = max((max(d) for d in sessions.values()), default=None)
+        out.append(
+            f"{source:<16}{len(sessions):>10}{len(sessions) - len(absent):>10}"
+            f"{len(pending):>9}{len(missing):>9}  {str(newest or '-'):<18}"
+            f"{max(have.values(), default='-')}"
+        )
+        for sid in missing[:args.show]:
+            out.append(f"    missing {min(sessions[sid])}  {sid}")
+        if len(missing) > args.show:
+            out.append(f"    … and {len(missing) - args.show} more (--show N)")
+    sys.stdout.write("\n".join(out) + "\n")
+    return 1 if missing_total else 0
+
+
 def cmd_pull(args, cfg: Config, logger: logging.Logger) -> int:
     """Pull other machines' rendered archives (Layer 2) and reindex.
 
@@ -901,6 +971,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="report what would change; touch nothing",
     )
 
+    cv = sub.add_parser(
+        "coverage",
+        help="list sessions present in the agents' stores but absent from the "
+             "archive (read-only; exit 1 if any are missing)",
+    )
+    cv.add_argument(
+        "--source", choices=source_choices, default=SOURCE_ALL,
+        help="which adapter source to check (default: all)",
+    )
+    cv.add_argument(
+        "--days", type=int, default=0,
+        help="only sessions active in the last N days (default: all history; "
+             "large Hermes stores are slow to read in full)",
+    )
+    cv.add_argument("--show", type=int, default=10, help="missing ids to list per source")
+
     pl = sub.add_parser(
         "pull",
         help="pull other machines' rendered archives over rsync+ssh and reindex",
@@ -963,6 +1049,8 @@ def main(argv: list[str] | None = None) -> int:
                 rc = cmd_backfill(args, cfg, logger)
             elif args.cmd == "search":
                 rc = cmd_search(args, cfg, logger)
+            elif args.cmd == "coverage":
+                return cmd_coverage(args, cfg, logger)
             elif args.cmd == "pull":
                 rc = cmd_pull(args, cfg, logger)
             elif args.cmd == "migrate-machine":

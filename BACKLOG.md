@@ -69,16 +69,12 @@ refactors deferred during /simplify.
 
 ## ◇ Backlog
 
-### `coverage` — source store vs archive self-check
+### Scheduled `coverage` warning
 
-Two adapters went blind for weeks after upstream layout changes
-(Cowork directory rename, Codex `.jsonl.zst`) while `daily` logged
-success. A read-only `coverage` command should list, per source,
-session ids present in the source store but absent from the archive
-(counts and dates only), with the expected buckets (today, excluded
-Hermes sources, subagent threads) called out — and the scheduled run
-should warn when a source that has files yields nothing new for N
-days.
+`coverage` exists as a manual command (exit 1 on gaps). Wire a cheap
+variant (`--days 14`) into the scheduled run, or a second launchd /
+systemd unit, and surface gaps through the same failure notification
+as `daily`.
 
 ### Hermes backfill: stream per session
 

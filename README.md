@@ -145,6 +145,12 @@ ai-session-capture search "redact*" --source codex --limit 5 --format json
 ai-session-capture search "design" --machine mbp        # filter to one host
 ai-session-capture search --rebuild                     # walk MDs in data dir, reindex
 
+ai-session-capture search "retry" --source claude-subagent   # subagent threads (opt-in, see below)
+
+# Is everything in the agents' stores also in the archive? (read-only, exit 1 on gaps)
+ai-session-capture coverage
+ai-session-capture coverage --days 14         # only recently active sessions
+
 # Pull other machines' archives (rsync over ssh) and reindex.
 # `daily` does this automatically for [sync].hosts.
 ai-session-capture pull mini-1 mini-2
@@ -158,6 +164,21 @@ ai-session-capture --projects-root /path/to/other/.claude/projects backfill
 ai-session-capture migrate-machine OLD NEW --dry-run    # preview
 ai-session-capture migrate-machine OLD NEW              # do it
 ```
+
+### Subagent threads
+
+Claude Code and Cowork keep each subagent's conversation in its own
+file. They are not captured unless you ask:
+
+```toml
+[content]
+subagents = true
+```
+
+Each thread then becomes a session under
+`sessions/<machine>/claude-subagent/` (or `cowork-subagent/`). Search
+and the MCP tools skip them unless you name that source; daily indexes
+never list them.
 
 ## Wire into Claude Code as an MCP server
 
